@@ -55,6 +55,18 @@ as an operator and opens what the filter was meant to close.
 the cursor of the following page, or None at the end. A long report then travels
 a page at a time, and the CSV is written by walking it to the end.
 
+In the answer, a column may also carry two optional names. `words` is the
+translation context its values are kept under, for a column of a few fixed words
+such as a status: the PDF and the CSV then say them in the reader's language,
+while the rows the page receives keep the original. `filter` is the filter the
+column answers to when the two are not called the same, so the line of filters on
+the printed page can use the column's own label.
+
+A person may schedule a registered report by email only if they can run it and
+hold a role that may create schedules here. `roles` stands in for reading, not
+for that. Each copy is made as its recipient, and one who may not run the report
+is sent nothing.
+
 The licence is reported, never enforced: reads are not blocked here, the same way
 they are not blocked anywhere else in this app.
 
