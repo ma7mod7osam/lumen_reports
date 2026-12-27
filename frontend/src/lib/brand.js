@@ -11,6 +11,8 @@
  */
 import { computed, reactive } from 'vue'
 import { call } from 'frappe-ui'
+import { readable } from '@/lib/errors'
+import { t } from '@/lib/i18n'
 
 export const brand = reactive({
   organization: '',
@@ -73,24 +75,7 @@ export async function uploadImage(file) {
     /* an error page rather than JSON */
   }
   if (!response.ok || !payload?.message?.file_url) {
-    throw new Error(serverMessage(payload) || 'Upload failed')
+    throw new Error(readable(payload) || t('That image could not be uploaded.'))
   }
   return String(payload.message.file_url)
-}
-
-/**
- * The one readable line out of a Frappe failure, whichever shape it arrives in:
- * a thrown frappe-ui error, or the raw JSON body of a fetch.
- */
-export function serverMessage(failure) {
-  const strip = (text) => String(text || '').replace(/<[^>]+>/g, '').trim()
-
-  if (Array.isArray(failure?.messages) && failure.messages.length) return strip(failure.messages[0])
-  try {
-    const messages = JSON.parse(failure?._server_messages || '[]')
-    if (messages.length) return strip(JSON.parse(messages[0]).message)
-  } catch {
-    /* not a server-message payload */
-  }
-  return strip(failure?.exception || failure?.message)
 }

@@ -41,8 +41,11 @@
   --danger-bg: #fce6e5;
   --violet: #6d4aff;
   --violet-bg: #ede8ff;
-  --font: 'Plus Jakarta Sans', -apple-system, 'Segoe UI', sans-serif;
-  --mono: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
+  /* Every stack names the Arabic face after its Latin one. A browser picks the
+     font letter by letter, and neither Latin family has an Arabic letter, so
+     without it an Arabic word lands on whatever the machine happens to have */
+  --font: 'Plus Jakarta Sans', 'IBM Plex Sans Arabic', -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'IBM Plex Mono', 'IBM Plex Sans Arabic', ui-monospace, Menlo, monospace;
 
   --bg: #f4f6fa;
   --panel: #ffffff;
@@ -121,7 +124,8 @@ html[dir='rtl'] .flip-rtl {
 html[lang='ar'] .mono,
 html[lang='ar'] [class*='eyebrow'],
 html[lang='ar'] .field .cue,
-html[lang='ar'] .tbl th {
+html[lang='ar'] .tbl th,
+html[lang='ar'] .lfield > label {
   letter-spacing: 0;
   text-transform: none;
 }

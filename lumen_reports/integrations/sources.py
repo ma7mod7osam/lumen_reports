@@ -29,6 +29,8 @@ That path is a callable returning one definition or a list of them:
         "filters": ["from_date", "to_date", "pos_profile", "outlet"],
         "capability": "lumenpos.api.reports.can_see_sales_reports",   # optional
         "roles": ["LumenPOS Manager", "LumenPOS Reports"],            # optional
+        "list_filters": ["outlet"],                                   # optional
+        "paged": True,                                                # optional
     }
 
 `method` and `capability` are dotted paths into the registering app, and must
@@ -43,6 +45,16 @@ opens nothing else: not a dashboard, not the studio, not another app's report.
 The owning app's `capability` still decides, and without `roles` a Lumen role is
 required as before.
 
+`list_filters` names the filters that may carry several values, and those arrive
+as a list of strings. A filter not named there only ever arrives as one plain
+value. The owning app has to ask for a list, because handed one it did not
+expect it may well pass it to the database, where a pair like ["!=", ""] reads
+as an operator and opens what the filter was meant to close.
+
+`paged` says the method takes `cursor` and `page_length` and answers with `next`,
+the cursor of the following page, or None at the end. A long report then travels
+a page at a time, and the CSV is written by walking it to the end.
+
 The licence is reported, never enforced: reads are not blocked here, the same way
 they are not blocked anywhere else in this app.
 
@@ -50,7 +62,11 @@ Contract version 3. Refusals come back as a status and a message, never as an
 exception, so the caller can show them as they are.
 """
 
+import csv
+import io
 import re
+import time
+from contextlib import contextmanager
 
 import frappe
 from frappe import _
@@ -70,6 +86,12 @@ MAX_FILTERS = 12
 MAX_ROLES = 8
 MAX_VALUE = 140
 MAX_LABEL = 120
+MAX_LIST = 50
+
+# a CSV is one request holding a worker, so it has an end; the file says where
+CSV_PAGE = 1000
+CSV_ROWS = 50000
+CSV_SECONDS = 60
 
 
 # ---------------------------------------------------------------- registry
@@ -116,9 +138,15 @@ def _clean_source(raw, installed: set) -> dict | None:
 	roles = [str(r).strip() for r in declared]
 	roles = [r for r in roles if ROLE_NAME.match(r) and r != "Guest"][:MAX_ROLES]
 
+	several = raw.get("list_filters") or []
+	if not isinstance(several, (list, tuple)):
+		return None
+
 	return {
 		"key": key,
 		"app": app,
+		"list_filters": [n for n in filters if n in several],
+		"paged": raw.get("paged") is True,
 		"label": str(raw.get("label") or key)[:MAX_LABEL],
 		"method": method,
 		"capability": capability,
@@ -213,7 +241,12 @@ def _filters(source: dict, raw) -> dict:
 		value = raw[name]
 		if value is None or value == "":
 			continue
-		if isinstance(value, bool) or isinstance(value, (int, float)):
+		if name in source["list_filters"] and isinstance(value, (list, tuple)):
+			several = [str(v).strip()[:MAX_VALUE] for v in value if isinstance(v, (str, int, float))]
+			several = [v for v in several if v][:MAX_LIST]
+			if several:
+				out[name] = several
+		elif isinstance(value, bool) or isinstance(value, (int, float)):
 			out[name] = value
 		else:
 			out[name] = str(value)[:MAX_VALUE]
@@ -239,6 +272,8 @@ def list_reports() -> dict:
 			"label": s["label"],
 			"app": s["app"],
 			"filters": s["filters"],
+			"list_filters": s["list_filters"],
+			"paged": s["paged"],
 			"roles": s["roles"],
 			"can_run": _may_reach(s) and _allowed(s),
 		}
@@ -278,8 +313,122 @@ def resolve(key: str):
 	return source, None
 
 
+def _run(source: dict, values: dict, cursor=None, page_length=None):
+	"""Call the owning app. A page is asked for only from a report that has them."""
+	method = frappe.get_attr(source["method"])
+	if source["paged"] and page_length:
+		return method(**values, cursor=str(cursor or "") or None, page_length=frappe.utils.cint(page_length))
+	return method(**values)
+
+
+@contextmanager
+def _speaking(lang):
+	"""The column heads and the notes are written while the report runs, in the
+	language of the session. A printed edition has a language of its own, and an
+	Arabic page under English heads is neither."""
+	was = frappe.local.lang
+	frappe.local.lang = lang
+	try:
+		yield
+	finally:
+		frappe.local.lang = was
+
+
+def _in_words(result: dict) -> list:
+	"""The rows of a copy someone will read, with the values that come from a
+	fixed list said in their language. A column asks for it with `words`, the
+	context its translations are kept under."""
+	named = [(c["fieldname"], c["words"]) for c in result.get("columns") or [] if c.get("words")]
+	rows = result.get("rows") or []
+	if not named:
+		return rows
+	return [
+		{**row, **{f: _(row[f], context=context) for f, context in named if isinstance(row.get(f), str) and row[f]}}
+		for row in rows
+	]
+
+
+def filename(source: dict, extension: str) -> str:
+	return f"{source['key'].replace('.', '-')}-{frappe.utils.nowdate()}.{extension}"
+
+
+def print_pdf(source: dict, filters, options) -> tuple:
+	"""One registered report on the organization's paper: its title and the PDF.
+
+	The copy someone downloads and the copy a schedule mails both come from here,
+	so the two cannot drift apart. The caller has already been through resolve()."""
+	from lumen_reports import report
+
+	with _speaking(report._options(options)["lang"]):
+		title = _(source["label"])
+		values = _filters(source, filters)
+		result = _run(source, values)
+		if not isinstance(result, dict) or result.get("result_type") != "rows":
+			frappe.throw(_("Only a report that returns rows can be printed, and {0} does not.").format(title))
+		result = {**result, "rows": _in_words(result)}
+		pdf = report.render_source_pdf(title, result, options, filters=values, notes=result.get("notes"))
+	return title, pdf
+
+
+def _cell(value):
+	"""One CSV cell. A text that begins like a formula is one to a spreadsheet,
+	and these rows carry whatever anyone ever typed into a field, so it is marked
+	as text. A plain negative number is left alone."""
+	if value is None:
+		return ""
+	if not isinstance(value, str):
+		return value
+	if value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+		try:
+			float(value)
+		except ValueError:
+			return "'" + value
+	return value
+
+
 @frappe.whitelist(methods=["GET", "POST"])
-def download_report(key: str, filters=None, options=None, inline: int | str = 0):
+def download_csv(key: str, filters: str | dict | None = None):
+	"""Every row of a registered report, not only the page that is on screen."""
+	_require_login()
+	source, refusal = resolve(key)
+	if refusal:
+		frappe.throw(refusal["message"], frappe.PermissionError)
+	values = _filters(source, filters)
+
+	started = time.monotonic()
+	out = io.StringIO()
+	write = csv.writer(out).writerow
+	columns, cursor, count, stopped = None, None, 0, False
+	while True:
+		result = _run(source, values, cursor, CSV_PAGE)
+		if not isinstance(result, dict) or result.get("result_type") != "rows":
+			frappe.throw(_("Only a report that returns rows can be exported, and {0} does not.").format(source["label"]))
+		if columns is None:
+			columns = result.get("columns") or []
+			write([c.get("label") or c.get("fieldname") for c in columns])
+		for row in _in_words(result):
+			write([_cell(row.get(c.get("fieldname"))) for c in columns])
+			count += 1
+		cursor = result.get("next") if source["paged"] else None
+		if not cursor:
+			break
+		if count >= CSV_ROWS or time.monotonic() - started > CSV_SECONDS:
+			stopped = True
+			break
+	if stopped:
+		# inside the file, because the file is what gets passed on
+		write([_("This file stops after {0} rows and the report has more. Narrow the dates to get the rest.").format(count)])
+
+	frappe.local.response.filename = filename(source, "csv")
+	# the mark at the front is what makes Excel read Arabic as Arabic
+	frappe.local.response.filecontent = ("\ufeff" + out.getvalue()).encode("utf-8")
+	frappe.local.response.type = "download"
+
+
+@frappe.whitelist(methods=["GET", "POST"])
+def download_report(
+	key: str, filters: str | dict | None = None, options: str | dict | None = None, inline: int | str = 0
+):
 	"""The same report as a PDF, on the organization's own paper.
 
 	It is rendered here rather than by the owning app so that every registered
@@ -295,23 +444,22 @@ def download_report(key: str, filters=None, options=None, inline: int | str = 0)
 	if refusal:
 		frappe.throw(refusal["message"], frappe.PermissionError)
 
-	values = _filters(source, filters)
-	result = frappe.get_attr(source["method"])(**values)
-	if not isinstance(result, dict) or result.get("result_type") != "rows":
-		frappe.throw(_("Only a report that returns rows can be printed, and {0} does not.").format(source["label"]))
-
-	pdf = report.render_source_pdf(
-		source["label"], result, options, filters=values, notes=result.get("notes")
-	)
-	stamp = frappe.utils.nowdate()
-	frappe.local.response.filename = f"{source['key'].replace('.', '-')}-{stamp}.pdf"
+	_title, pdf = print_pdf(source, filters, options)
+	frappe.local.response.filename = filename(source, "pdf")
 	frappe.local.response.filecontent = pdf
 	frappe.local.response.type = "pdf" if frappe.utils.cint(inline) else "download"
 
 
 @frappe.whitelist(methods=["GET", "POST"])
-def run_report(key: str, filters=None) -> dict:
+def run_report(
+	key: str,
+	filters: str | dict | None = None,
+	cursor: str | None = None,
+	page_length: int | str | None = None,
+) -> dict:
 	"""Run one registered report and hand back what its app returned.
+
+	`cursor` and `page_length` reach only a report registered as paged.
 
 	The owning app's result is passed through untouched under `result`: this app
 	does not know what the numbers mean and must not reshape them."""
@@ -323,11 +471,10 @@ def run_report(key: str, filters=None) -> dict:
 	if refusal:
 		return refusal
 
-	method = frappe.get_attr(source["method"])
 	values = _filters(source, filters)
 	# the owning app raises its own errors, and they travel as they are: a
 	# refusal it wrote is clearer than anything this app could invent
-	result = method(**values)
+	result = _run(source, values, cursor, page_length)
 
 	return {
 		"status": "ok",

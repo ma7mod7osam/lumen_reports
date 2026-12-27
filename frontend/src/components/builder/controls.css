@@ -17,6 +17,7 @@
 }
 .lfield input[type='text'],
 .lfield input[type='number'],
+.lfield input[type='date'],
 .lfield select,
 .lfield textarea {
   height: 38px;

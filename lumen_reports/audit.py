@@ -28,7 +28,10 @@ for sign-ins, which cannot be tied to an edit), and nothing ever asks a user why
 they made a change.
 """
 
+import datetime
 import json
+import re
+import time
 
 import frappe
 from frappe import _
@@ -37,11 +40,21 @@ ROLE = "Lumen Auditor"
 
 ACTIONS = ("Created", "Modified", "Submitted", "Cancelled", "Amended", "Deleted")
 STATUSES = {"Draft": 0, "Submitted": 1, "Cancelled": 2}
+GONE = "Deleted"  # what a document's status reads once the document is gone
 
-# an auditor asking for a year of a busy site would otherwise pull the whole
-# table into memory; the page says plainly when it stopped short
-MAX_VERSIONS = 5000
-MAX_ROWS = 2000
+# A year of a busy shop is hundreds of thousands of rows, so nothing here reads
+# "the period". The history is walked backwards in batches from a cursor until
+# the page is full, and every way of stopping short is said out loud.
+#
+# It used to read the newest 5000 saves and filter those, which meant a filter on
+# a company or a field silently lost whatever was older than that. In an audit,
+# a short answer that looks complete is worse than no answer.
+PAGE = 100
+MAX_PAGE = 1000
+MAX_ROWS = 1000  # one unpaged answer: as many as report.MAX_SOURCE_ROWS prints
+SMALLEST_BATCH = 50
+LARGEST_BATCH = 2000
+MAX_SECONDS = 12  # how long one request may keep looking before it reports back
 MAX_AMEND_DEPTH = 20
 
 
@@ -84,7 +97,13 @@ def _row_summary(row):
 		"name", "owner", "creation", "modified", "modified_by", "docstatus", "idx",
 		"parent", "parentfield", "parenttype", "doctype",
 	}
-	parts = [f"{k}={v}" for k, v in row.items() if k not in skip and v not in (None, "", 0)]
+	# a name that begins with two underscores is Frappe's own scratch note, such
+	# as __unsaved, and says nothing about the document
+	parts = [
+		f"{k}={v}"
+		for k, v in row.items()
+		if k not in skip and not str(k).startswith("__") and v not in (None, "", 0)
+	]
 	return ", ".join(parts)[:140]
 
 
@@ -93,7 +112,11 @@ def _clean(values, allowed):
 	if not values:
 		return []
 	if isinstance(values, str):
-		values = frappe.parse_json(values) if values.strip().startswith("[") else [values]
+		text = values.strip()
+		try:
+			values = json.loads(text) if text.startswith("[") else [text]
+		except ValueError:
+			values = [text]
 	if not isinstance(values, (list, tuple)):
 		values = [values]
 	out = [str(v).strip() for v in values if str(v).strip()]
@@ -140,6 +163,23 @@ def _doctypes_in_scope(modules, doctypes, cache):
 	return tracked, untracked
 
 
+def _doctypes_with(fieldname):
+	"""Every doctype that carries a field, standard or added on this site."""
+	names = set(
+		frappe.get_all(
+			"DocField", filters={"fieldname": fieldname, "parenttype": "DocType"},
+			pluck="parent", limit_page_length=0, ignore_permissions=True,
+		)
+	)
+	names.update(
+		frappe.get_all(
+			"Custom Field", filters={"fieldname": fieldname},
+			pluck="dt", limit_page_length=0, ignore_permissions=True,
+		)
+	)
+	return names
+
+
 # ---------------------------------------------------------------- the report
 
 
@@ -156,54 +196,42 @@ def trail(
 	status=None,
 	branch=None,
 	cost_center=None,
+	cursor=None,
+	page_length=None,
 ):
-	"""One row per field level change in the period. See the module docstring."""
+	"""One row per field level change in the period. See the module docstring.
+
+	With `page_length` this is one page, newest first, and `next` is the cursor
+	that continues it, or None at the end of the period. Without it this is the
+	single answer a printed copy is made from, up to MAX_ROWS."""
 	if not from_date or not to_date:
 		frappe.throw(_("The audit trail needs a start and an end date."))
 
-	cache = {}
-	modules = _clean(module, None)
-	doctypes = _clean(doctype, None)
-	companies = _clean(company, None)
-	users = _clean(user, None)
-	actions = _clean(action, set(ACTIONS))
-	statuses = _clean(status, set(STATUSES))
+	scope = _scope(
+		from_date, to_date, company, module, doctype, document, user, action, field,
+		status, branch, cost_center,
+	)
+	paged = page_length is not None
+	want = max(1, min(frappe.utils.cint(page_length) or PAGE, MAX_PAGE)) if paged else MAX_ROWS
+	rows, following, reached = _walk(scope, cursor, want)
 
-	scoped = _allowed_companies()
-	if scoped:
-		companies = [c for c in companies if c in scoped] if companies else scoped
-
-	in_scope, untracked = _doctypes_in_scope(modules, doctypes, cache)
-
-	rows = []
-	notes = []
-	if untracked:
+	notes = list(scope.notes)
+	if _anything_deleted(scope):
 		notes.append(
-			_("Not tracked, so nothing is recorded for them: {0}").format(", ".join(sorted(untracked)[:12]))
+			_("Some documents were deleted after this period began. Frappe erases the earlier changes of a deleted document, so only its deletion is listed.")
 		)
-
-	rows += _version_rows(from_date, to_date, in_scope, document, users, actions, field, cache)
-	if not actions or "Deleted" in actions:
-		rows += _deleted_rows(from_date, to_date, in_scope, document, users, cache)
-	if not actions or "Created" in actions:
-		if in_scope is None:
-			# a creation leaves no Version, so the only way to find one is to read
-			# the documents themselves, and with no doctype chosen that is every
-			# doctype on the site. Say so rather than quietly listing none.
-			notes.append(
-				_("Creations are listed only when you choose a module or a doctype. Everything else in the period is listed.")
-			)
-		else:
-			rows += _created_rows(from_date, to_date, in_scope, document, users, cache)
-
-	rows = _enrich(rows, companies, statuses, branch, cost_center, cache)
-	rows.sort(key=lambda r: (r.get("change_on") or ""), reverse=True)
-
-	truncated = len(rows) > MAX_ROWS
-	if truncated:
-		rows = rows[:MAX_ROWS]
+	if scope.unread:
+		notes.append(_("Could not be read, so not listed: {0}").format(", ".join(sorted(scope.unread)[:12])))
+	if reached:
+		stamp = str(reached)[:16]
 		notes.append(
-			_("Showing the {0} most recent changes. Narrow the dates or the doctype to see the rest.").format(MAX_ROWS)
+			_("Looked back as far as {0} so far. Go on to older changes to keep looking.").format(stamp)
+			if paged
+			else _("This copy goes back only as far as {0}. Narrow the filters to see the rest.").format(stamp)
+		)
+	elif following and not paged:
+		notes.append(
+			_("Showing the {0} most recent changes. Narrow the dates or the doctype to see the rest.").format(want)
 		)
 
 	return {
@@ -217,42 +245,233 @@ def trail(
 			"action", "field", "old_value", "new_value",
 		],
 		"rows": rows,
-		"total": len(rows),
-		"truncated": truncated,
+		# a count is given only when it is one. Part way through a walk nobody
+		# knows how many changes the period holds, and a page's own length
+		# printed as the total would read as the whole story
+		"total": len(rows) if not cursor and not following else None,
+		"truncated": bool(following),
+		"next": following,
 		"notes": notes,
 	}
 
 
+def _anything_deleted(scope) -> bool:
+	"""Whether some of the history asked for has been erased.
+
+	Deleting a document makes Frappe delete its Version rows too, in a background
+	job a moment later. Nothing here can bring them back, but an auditor who is
+	not told would read the gap as a document nobody ever touched. Deletions after
+	the period count as well, since they emptied it just the same."""
+	filters = {"creation": [">=", scope.since]}
+	if scope.doctypes is not None:
+		if not scope.doctypes:
+			return False
+		filters["deleted_doctype"] = ["in", list(scope.doctypes)]
+	return bool(frappe.db.exists("Deleted Document", filters))
+
+
+def _scope(from_date, to_date, company, module, doctype, document, user, action, field, status, branch, cost_center):
+	"""Everything a walk needs to know, worked out once from the filters."""
+	cache = {}
+	modules = _clean(module, None)
+	doctypes = _clean(doctype, None)
+	companies = _clean(company, None)
+	actions = set(_clean(action, set(ACTIONS)))
+	notes = []
+
+	scoped = _allowed_companies()
+	if scoped:
+		companies = [c for c in companies if c in scoped] if companies else scoped
+		# asked only for companies outside the permission: match nothing at all,
+		# since an empty list further down means "no company filter"
+		companies = companies or [""]
+		notes.append(_("Only documents of {0} are listed.").format(", ".join(sorted(scoped)[:6])))
+
+	in_scope, untracked = _doctypes_in_scope(modules, doctypes, cache)
+	chosen = in_scope is not None
+	if untracked:
+		notes.append(
+			_("Not tracked, so nothing is recorded for them: {0}").format(", ".join(sorted(untracked)[:12]))
+		)
+
+	wanted_field = str(field or "").strip().lower()
+	creations = not wanted_field and (not actions or bool(actions & {"Created", "Amended"}))
+	if creations and not chosen:
+		# a creation leaves no Version, so the only way to find one is to read
+		# the documents themselves, and with no doctype chosen that is every
+		# doctype on the site. Say so rather than quietly listing none.
+		notes.append(
+			_("Creations are listed only when you choose a module or a doctype. Everything else in the period is listed.")
+		)
+
+	# a document without the field can never match a filter on it, so there is
+	# no reason to read its history and throw it away afterwards
+	for fieldname, on in (("company", companies), ("branch", branch), ("cost_center", cost_center)):
+		if on:
+			carrying = _doctypes_with(fieldname)
+			in_scope = [d for d in in_scope if d in carrying] if in_scope is not None else sorted(carrying)
+
+	return frappe._dict(
+		since=datetime.datetime.combine(frappe.utils.getdate(from_date), datetime.time.min),
+		until=datetime.datetime.combine(frappe.utils.getdate(to_date), datetime.time.max),
+		doctypes=in_scope,
+		document=str(document or "").strip(),
+		users=_clean(user, None),
+		companies=companies,
+		statuses=set(_clean(status, {*STATUSES, GONE})),
+		branch=branch,
+		cost_center=cost_center,
+		actions=actions,
+		field=wanted_field,
+		creations=creations and chosen,
+		deletions=not wanted_field and (not actions or "Deleted" in actions),
+		notes=notes,
+		unread=set(),
+		cache=cache,
+		amendments={},
+		facts={},
+	)
+
+
+# ---------------------------------------------------------------- the walk
+
+
+CURSOR = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{6})\|(\d{1,9})$")
+
+
+def _cursor(moment, seen):
+	"""Where the next page starts: an instant, and how many rows of that very
+	instant were already handed over. One save of a long invoice is hundreds of
+	rows sharing a single timestamp, so the instant alone would repeat or lose
+	whatever a page boundary happened to cut through."""
+	return f"{moment.strftime('%Y-%m-%d %H:%M:%S.%f')}|{seen}"
+
+
+def _read_cursor(cursor, until):
+	if not cursor:
+		return until, 0
+	found = CURSOR.match(str(cursor))
+	try:
+		moment = datetime.datetime.strptime(found.group(1), "%Y-%m-%d %H:%M:%S.%f")
+	except (AttributeError, ValueError):
+		frappe.throw(_("That page could not be found. Run the report again."))
+	# a cursor only ever moves back inside the period that was asked for
+	return (moment, int(found.group(2))) if moment <= until else (until, 0)
+
+
+def _walk(scope, cursor, want):
+	"""Newest first, back from the cursor, until `want` rows are in hand.
+
+	Three separate histories are merged here, and each is read a batch at a time.
+	A batch that came back full stops somewhere, and past that instant its source
+	is known only in part, so nothing at or before the latest such instant is
+	used: it is read again on the next step, whole. That is what keeps a deletion
+	from being listed above a change the same page has not reached yet.
+
+	Returns the rows, the cursor that continues them, and, when it was time and
+	not the page that ran out, how far back it got."""
+	started = time.monotonic()
+	upto, seen = _read_cursor(cursor, scope.until)
+	first, carried = upto, seen
+	batch = max(SMALLEST_BATCH, min(want // 2, LARGEST_BATCH))
+	kept = []
+
+	while True:
+		rows, horizon = _slice(scope, upto, batch)
+		if horizon is not None and horizon >= upto:
+			# a whole batch written in one instant, so there is no earlier point
+			# to stop at yet: widen until the instant is covered
+			batch *= 2
+			continue
+
+		settled = rows if horizon is None else [r for r in rows if r["_on"] > horizon]
+		for row in _enrich(settled, scope):
+			if seen and row["_on"] == first:
+				seen -= 1
+				continue
+			kept.append(row)
+
+		if len(kept) > want:
+			kept = kept[:want]
+			last = kept[-1]["_on"]
+			already = sum(1 for r in kept if r["_on"] == last) + (carried if last == first else 0)
+			return _public(kept), _cursor(last, already), None
+		if horizon is None:
+			return _public(kept), None, None
+		if time.monotonic() - started > MAX_SECONDS:
+			return _public(kept), _cursor(horizon, 0), horizon
+
+		upto = horizon
+		batch = min(batch * 2, LARGEST_BATCH)
+
+
+def _slice(scope, upto, batch):
+	"""One batch of each history at or before an instant, merged, with the
+	instant before which it can no longer be trusted to be complete."""
+	rows, horizons = [], []
+	for read in (_version_rows, _deleted_rows, _created_rows):
+		found, stopped_at = read(scope, upto, batch)
+		rows += found
+		if stopped_at is not None:
+			horizons.append(stopped_at)
+	# the order has to come out the same on every request, or a cursor that
+	# counts rows inside one instant would count different ones
+	rows.sort(key=lambda r: (r["doctype"] or "", r["document"] or "", r["version_id"] or "", r["action"]))
+	rows.sort(key=lambda r: r["_on"], reverse=True)
+	return rows, max(horizons) if horizons else None
+
+
+def _public(rows):
+	for row in rows:
+		row.pop("_on", None)
+	return rows
+
+
+def _period(scope, upto):
+	return [["creation", ">=", scope.since], ["creation", "<=", upto]]
+
+
 def _columns():
+	# The context keeps these words to this report. Frappe has its own Arabic for
+	# "Action" and "Module", written for its own screens, and translating the bare
+	# word here would change it on every form of the site.
+	#
+	# `words` marks a column whose values come from a fixed list. They leave here
+	# in English, because a filter or another app compares them, and a printed or
+	# exported copy says them in the reader's language.
 	return [
-		{"fieldname": "company", "label": _("Company")},
-		{"fieldname": "module", "label": _("Module")},
-		{"fieldname": "doctype", "label": _("DocType")},
-		{"fieldname": "document", "label": _("Document No.")},
-		{"fieldname": "document_status", "label": _("Document Status")},
-		{"fieldname": "action", "label": _("Action")},
-		{"fieldname": "field", "label": _("Changed Field")},
-		{"fieldname": "field_label", "label": _("Field Label")},
-		{"fieldname": "old_value", "label": _("Old Value")},
-		{"fieldname": "new_value", "label": _("New Value")},
-		{"fieldname": "changed_by", "label": _("Changed By")},
-		{"fieldname": "changed_by_name", "label": _("User Full Name")},
-		{"fieldname": "change_date", "label": _("Change Date")},
-		{"fieldname": "change_time", "label": _("Change Time")},
-		{"fieldname": "created_on", "label": _("Created On")},
-		{"fieldname": "created_by", "label": _("Created By")},
-		{"fieldname": "modified_on", "label": _("Last Modified")},
-		{"fieldname": "modified_by", "label": _("Last Modified By")},
-		{"fieldname": "amended_from", "label": _("Amended From")},
-		{"fieldname": "amendment_no", "label": _("Amendment No.")},
-		{"fieldname": "version_id", "label": _("Audit Record")},
-		{"fieldname": "link", "label": _("Document Link")},
+		{"fieldname": "company", "label": _("Company", context="Audit Trail")},
+		{"fieldname": "module", "label": _("Module", context="Audit Trail")},
+		{"fieldname": "doctype", "label": _("DocType", context="Audit Trail")},
+		{"fieldname": "document", "label": _("Document No.", context="Audit Trail")},
+		{"fieldname": "document_status", "label": _("Document Status", context="Audit Trail"), "words": "Audit Status", "filter": "status"},
+		{"fieldname": "action", "label": _("Action", context="Audit Trail"), "words": "Audit Action"},
+		{"fieldname": "field", "label": _("Changed Field", context="Audit Trail")},
+		{"fieldname": "field_label", "label": _("Field Label", context="Audit Trail")},
+		{"fieldname": "old_value", "label": _("Old Value", context="Audit Trail")},
+		{"fieldname": "new_value", "label": _("New Value", context="Audit Trail")},
+		{"fieldname": "changed_by", "label": _("Changed By", context="Audit Trail"), "filter": "user"},
+		{"fieldname": "changed_by_name", "label": _("User Full Name", context="Audit Trail")},
+		{"fieldname": "change_date", "label": _("Change Date", context="Audit Trail")},
+		{"fieldname": "change_time", "label": _("Change Time", context="Audit Trail")},
+		{"fieldname": "created_on", "label": _("Created On", context="Audit Trail")},
+		{"fieldname": "created_by", "label": _("Created By", context="Audit Trail")},
+		{"fieldname": "modified_on", "label": _("Last Modified", context="Audit Trail")},
+		{"fieldname": "modified_by", "label": _("Last Modified By", context="Audit Trail")},
+		{"fieldname": "amended_from", "label": _("Amended From", context="Audit Trail")},
+		{"fieldname": "amendment_no", "label": _("Amendment No.", context="Audit Trail")},
+		{"fieldname": "version_id", "label": _("Audit Record", context="Audit Trail")},
+		{"fieldname": "link", "label": _("Document Link", context="Audit Trail")},
 	]
 
 
 def _base(ref_doctype, docname, changed_by, changed_on, version_id, action, cache):
 	meta = _meta(ref_doctype, cache)
 	stamp = str(changed_on or "")
+	# an autoincrement doctype names its documents 1, 2, 3 as numbers, while the
+	# history holds the same names as text
+	docname = str(docname) if docname is not None else None
+	version_id = str(version_id) if version_id is not None else None
 	return {
 		"company": None,
 		"module": meta.module if meta else None,
@@ -267,8 +486,9 @@ def _base(ref_doctype, docname, changed_by, changed_on, version_id, action, cach
 		"changed_by": changed_by,
 		"changed_by_name": None,
 		"change_date": stamp[:10],
-		"change_time": stamp[11:],
+		"change_time": stamp[11:19],
 		"change_on": stamp,
+		"_on": changed_on,
 		"created_on": None,
 		"created_by": None,
 		"modified_on": None,
@@ -280,28 +500,41 @@ def _base(ref_doctype, docname, changed_by, changed_on, version_id, action, cach
 	}
 
 
-def _version_rows(from_date, to_date, in_scope, document, users, actions, field, cache):
+def _version_rows(scope, upto, batch):
 	"""Every change recorded in Version, flattened to one row each."""
-	filters = {"creation": ["between", [from_date, to_date]]}
-	if in_scope is not None:
-		if not in_scope:
-			return []
-		filters["ref_doctype"] = ["in", in_scope]
-	if document:
-		filters["docname"] = document
-	if users:
-		filters["owner"] = ["in", users]
+	cache = scope.cache
+	if scope.doctypes is not None and not scope.doctypes:
+		return [], None
+	if scope.actions and not scope.actions & {"Modified", "Submitted", "Cancelled"}:
+		return [], None
+
+	filters = _period(scope, upto)
+	if scope.doctypes is not None:
+		filters.append(["ref_doctype", "in", scope.doctypes])
+	if scope.document:
+		filters.append(["docname", "=", scope.document])
+	if scope.users:
+		filters.append(["owner", "in", scope.users])
+	# These two only spare the reading: every row is still judged on its own
+	# below. A submission is always a docstatus move, and a field that was
+	# changed is always named in the record. "row added" is our wording, not
+	# the record's, so a search for it cannot be narrowed this way.
+	added = _("row added", context="Audit Trail")
+	removed = _("row removed", context="Audit Trail")
+	if scope.actions and "Modified" not in scope.actions:
+		filters.append(["data", "like", "%docstatus%"])
+	if re.fullmatch(r"[a-z0-9_]+", scope.field) and scope.field not in f"row added row removed {added} {removed}".lower():
+		filters.append(["data", "like", f"%{scope.field}%"])
 
 	versions = frappe.get_all(
 		"Version",
 		filters=filters,
 		fields=["name", "ref_doctype", "docname", "owner", "creation", "data"],
 		order_by="creation desc",
-		limit_page_length=MAX_VERSIONS,
+		limit_page_length=batch,
 		ignore_permissions=True,
 	)
 
-	wanted_field = (field or "").strip().lower()
 	out = []
 	for v in versions:
 		data = frappe.parse_json(v.data or "{}") or {}
@@ -333,7 +566,7 @@ def _version_rows(from_date, to_date, in_scope, document, users, actions, field,
 				row["new_value"] = _value(change[2])
 				out.append(row)
 
-		for kind, key in (("row added", "added"), ("row removed", "removed")):
+		for kind, key in ((added, "added"), (removed, "removed")):
 			for entry in data.get(key) or []:
 				if not isinstance(entry, (list, tuple)) or len(entry) < 2:
 					continue
@@ -348,11 +581,16 @@ def _version_rows(from_date, to_date, in_scope, document, users, actions, field,
 					row["old_value"] = summary
 				out.append(row)
 
-	if wanted_field:
-		out = [r for r in out if wanted_field in (r["field"] or "").lower()]
-	if actions:
-		out = [r for r in out if r["action"] in actions]
-	return out
+	if scope.field:
+		# a schedule keeps the words its author typed and may print in the other
+		# language, so our own wording is found under either name
+		def written(field):
+			return f"{field} {field.replace(f'({added})', '(row added)').replace(f'({removed})', '(row removed)')}".lower()
+
+		out = [r for r in out if scope.field in written(r["field"] or "")]
+	if scope.actions:
+		out = [r for r in out if r["action"] in scope.actions]
+	return out, versions[-1].creation if len(versions) >= batch else None
 
 
 def _docstatus_action(fieldname, old, new):
@@ -378,143 +616,177 @@ def _value(value):
 	return str(value)[:140]
 
 
-def _deleted_rows(from_date, to_date, in_scope, document, users, cache):
-	if not frappe.db.exists("DocType", "Deleted Document"):
-		return []
-	filters = {"creation": ["between", [from_date, to_date]]}
-	if in_scope is not None:
-		if not in_scope:
-			return []
-		filters["deleted_doctype"] = ["in", in_scope]
-	if document:
-		filters["deleted_name"] = document
-	if users:
-		filters["owner"] = ["in", users]
+def _deleted_rows(scope, upto, batch):
+	if not scope.deletions or (scope.doctypes is not None and not scope.doctypes):
+		return [], None
+	filters = _period(scope, upto)
+	if scope.doctypes is not None:
+		filters.append(["deleted_doctype", "in", scope.doctypes])
+	if scope.document:
+		filters.append(["deleted_name", "=", scope.document])
+	if scope.users:
+		filters.append(["owner", "in", scope.users])
 
-	out = []
-	for d in frappe.get_all(
+	found = frappe.get_all(
 		"Deleted Document",
 		filters=filters,
 		fields=["name", "deleted_doctype", "deleted_name", "owner", "creation"],
 		order_by="creation desc",
-		limit_page_length=MAX_VERSIONS,
+		limit_page_length=batch,
 		ignore_permissions=True,
-	):
-		row = _base(d.deleted_doctype, d.deleted_name, d.owner, d.creation, d.name, "Deleted", cache)
-		row["field"] = "(whole document)"
-		out.append(row)
-	return out
-
-
-def _created_rows(from_date, to_date, in_scope, document, users, cache):
-	"""A creation leaves no Version, so it is read off the documents themselves."""
-	if in_scope is None:
-		return []  # every tracked doctype would mean a query per doctype on the site
+	)
 	out = []
-	for dt in in_scope:
-		filters = {"creation": ["between", [from_date, to_date]]}
-		if document:
-			filters["name"] = document
-		if users:
-			filters["owner"] = ["in", users]
+	for d in found:
+		row = _base(d.deleted_doctype, d.deleted_name, d.owner, d.creation, d.name, "Deleted", scope.cache)
+		row["field"] = _("(whole document)", context="Audit Trail")
+		out.append(row)
+	return out, found[-1].creation if len(found) >= batch else None
+
+
+def _created_rows(scope, upto, batch):
+	"""A creation leaves no Version, so it is read off the documents themselves.
+
+	An amendment is one of these too: it is a new document that names the
+	cancelled one it replaces."""
+	if not scope.creations:
+		return [], None  # every tracked doctype would mean a query per doctype on the site
+	out, stops = [], []
+	for dt in scope.doctypes:
+		meta = _meta(dt, scope.cache)
+		if not meta or meta.issingle or meta.get("is_virtual"):
+			continue
+		filters = _period(scope, upto)
+		if scope.document:
+			filters.append(["name", "=", scope.document])
+		if scope.users:
+			filters.append(["owner", "in", scope.users])
+		amends = bool(meta.get_field("amended_from"))
 		try:
 			docs = frappe.get_all(
-				dt, filters=filters, fields=["name", "owner", "creation"],
-				order_by="creation desc", limit_page_length=MAX_VERSIONS, ignore_permissions=True,
+				dt, filters=filters,
+				fields=["name", "owner", "creation", *(["amended_from"] if amends else [])],
+				order_by="creation desc", limit_page_length=batch, ignore_permissions=True,
 			)
 		except Exception:
+			scope.unread.add(dt)
 			continue
 		for d in docs:
-			row = _base(dt, d.name, d.owner, d.creation, None, "Created", cache)
-			row["field"] = "(whole document)"
+			action = "Amended" if d.get("amended_from") else "Created"
+			if scope.actions and action not in scope.actions:
+				continue
+			row = _base(dt, d.name, d.owner, d.creation, None, action, scope.cache)
+			row["field"] = _("(whole document)", context="Audit Trail")
 			out.append(row)
-	return out
+		if len(docs) >= batch:
+			stops.append(docs[-1].creation)
+	return out, max(stops) if stops else None
 
 
 # ---------------------------------------------------------------- enrichment
 
+FACTS = ("company", "amended_from", "branch", "cost_center")
 
-def _enrich(rows, companies, statuses, branch, cost_center, cache):
-	"""Fill the columns that live on the document, one query per doctype."""
-	wanted = {}
+
+def _learn(rows, scope):
+	"""What each document says about itself, one query per doctype.
+
+	A deleted document cannot be asked, but Frappe keeps the whole of it, so its
+	company and its author come from there. Without that a filter on a company
+	hid every deletion in it, which is the change an auditor least wants hidden."""
+	missing = {}
 	for row in rows:
-		wanted.setdefault(row["doctype"], set()).add(row["document"])
+		key = (row["doctype"], row["document"])
+		if key not in scope.facts and row["document"]:
+			missing.setdefault(row["doctype"], set()).add(row["document"])
 
-	docs = {}
-	for dt, names in wanted.items():
-		meta = _meta(dt, cache)
-		if not meta:
-			continue
-		fields = ["name", "owner", "creation", "modified", "modified_by"]
-		for optional in ("docstatus", "company", "amended_from", "branch", "cost_center"):
-			if optional == "docstatus" or meta.get_field(optional):
-				fields.append(optional)
-		try:
-			found = frappe.get_all(
-				dt, filters={"name": ["in", list(names)]}, fields=fields,
-				limit_page_length=0, ignore_permissions=True,
-			)
-		except Exception:
-			continue
-		for d in found:
-			docs[(dt, d.name)] = d
+	for dt, names in missing.items():
+		meta = _meta(dt, scope.cache)
+		if meta and not meta.issingle and not meta.get("is_virtual"):
+			fields = ["name", "owner", "creation", "modified", "modified_by", "docstatus"]
+			fields += [f for f in FACTS if meta.get_field(f)]
+			try:
+				for d in frappe.get_all(
+					dt, filters={"name": ["in", list(names)]}, fields=fields,
+					limit_page_length=0, ignore_permissions=True,
+				):
+					scope.facts[(dt, str(d.name))] = d
+			except Exception:
+				scope.unread.add(dt)
 
-	names = {r["changed_by"] for r in rows if r["changed_by"]}
-	full_names = {}
-	if names:
+		gone = [n for n in names if (dt, n) not in scope.facts]
+		if gone:
+			for d in frappe.get_all(
+				"Deleted Document",
+				filters={"deleted_doctype": dt, "deleted_name": ["in", gone]},
+				fields=["deleted_name", "data"],
+				order_by="creation asc", limit_page_length=0, ignore_permissions=True,
+			):
+				try:
+					was = json.loads(d.data or "{}")
+				except ValueError:
+					was = {}
+				scope.facts[(dt, str(d.deleted_name))] = {**(was if isinstance(was, dict) else {}), "_gone": True}
+		for n in names:
+			scope.facts.setdefault((dt, n), None)  # asked, and nothing is known
+
+
+def _enrich(rows, scope):
+	"""Fill the columns that live on the document, and apply the filters that
+	can only be judged once they are filled."""
+	_learn(rows, scope)
+
+	people = {r["changed_by"] for r in rows if r["changed_by"]} - set(scope.cache.get("_people") or {})
+	known = scope.cache.setdefault("_people", {})
+	if people:
 		for u in frappe.get_all(
-			"User", filters={"name": ["in", list(names)]}, fields=["name", "full_name"],
+			"User", filters={"name": ["in", list(people)]}, fields=["name", "full_name"],
 			limit_page_length=0, ignore_permissions=True,
 		):
-			full_names[u.name] = u.full_name
+			known[u.name] = u.full_name
 
 	status_by_value = {v: k for k, v in STATUSES.items()}
-	wanted_status = {STATUSES[s] for s in statuses} if statuses else None
-
 	out = []
 	for row in rows:
-		doc = docs.get((row["doctype"], row["document"]))
-		row["changed_by_name"] = full_names.get(row["changed_by"])
+		doc = scope.facts.get((row["doctype"], row["document"])) or {}
+		row["changed_by_name"] = known.get(row["changed_by"])
 		if doc:
 			row["company"] = doc.get("company")
-			row["created_on"] = str(doc.get("creation") or "")
+			row["created_on"] = str(doc.get("creation") or "")[:19]
 			row["created_by"] = doc.get("owner")
-			row["modified_on"] = str(doc.get("modified") or "")
+			row["modified_on"] = str(doc.get("modified") or "")[:19]
 			row["modified_by"] = doc.get("modified_by")
 			row["amended_from"] = doc.get("amended_from")
-			row["document_status"] = status_by_value.get(doc.get("docstatus"))
-			if doc.get("amended_from"):
-				row["amendment_no"] = _amendment_no(row["doctype"], row["document"])
+			row["document_status"] = GONE if doc.get("_gone") else status_by_value.get(doc.get("docstatus"))
 
-		if companies and row["company"] not in companies:
+		if scope.companies and row["company"] not in scope.companies:
 			continue
-		if wanted_status is not None and doc and doc.get("docstatus") not in wanted_status:
+		if scope.statuses and row["document_status"] not in scope.statuses:
 			continue
-		if branch and doc and doc.get("branch") != branch:
+		if scope.branch and doc.get("branch") != scope.branch:
 			continue
-		if cost_center and doc and doc.get("cost_center") != cost_center:
+		if scope.cost_center and doc.get("cost_center") != scope.cost_center:
 			continue
+		if row["amended_from"]:
+			row["amendment_no"] = _amendment_no(row["doctype"], row["document"], row["amended_from"], scope.amendments)
 		out.append(row)
 	return out
 
 
-def _amendment_no(doctype, name, _cache={}):
-	"""How many times this document has been amended, by walking the chain."""
+def _amendment_no(doctype, name, amended_from, known):
+	"""How many times this document has been amended, by walking the chain.
+
+	`known` belongs to one request. It used to be kept for the life of the
+	process, where another site on the same bench has invoices of the same name."""
 	key = (doctype, name)
-	if key in _cache:
-		return _cache[key]
-	count, current, seen = 0, name, set()
-	while current and count < MAX_AMEND_DEPTH:
-		if current in seen:
-			break
+	if key in known:
+		return known[key]
+	count, current, seen = 0, amended_from, {name}
+	while current and current not in seen and count < MAX_AMEND_DEPTH:
 		seen.add(current)
-		parent = frappe.db.get_value(doctype, current, "amended_from")
-		if not parent:
-			break
 		count += 1
-		current = parent
-	_cache[key] = count or None
-	return _cache[key]
+		current = frappe.db.get_value(doctype, current, "amended_from")
+	known[key] = count or None
+	return known[key]
 
 
 # ---------------------------------------------------------------- pickers
@@ -584,8 +856,9 @@ def options():
 		"users": users,
 		"companies": sorted(companies or []),
 		"actions": list(ACTIONS),
-		"statuses": list(STATUSES),
+		"statuses": [*STATUSES, GONE],
 		"max_rows": MAX_ROWS,
+		"page_length": PAGE,
 	}
 
 
@@ -604,6 +877,8 @@ def sources():
 				"from_date", "to_date", "company", "module", "doctype", "document",
 				"user", "action", "field", "status", "branch", "cost_center",
 			],
+			"list_filters": ["company", "module", "doctype", "user", "action", "status"],
+			"paged": True,
 			"roles": [ROLE],
 			"capability": "lumen_reports.audit.can_see",
 		}

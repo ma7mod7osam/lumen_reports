@@ -9,6 +9,10 @@ and checks only `frappe.has_permission(doctype, "read")`. If a User Permission
 narrows someone to one customer, a line-item widget must narrow with it, or the
 listing's claim that nobody sees more than their role allows is not true.
 
+Two passes. `run_probe` makes three small doctypes of its own and drops them
+after, so it runs on any bench and any Frappe version, ERPNext or not. `run`
+does that first, then asks the same of real invoices where there are any.
+
 bench --site <site> execute lumen_reports.dev.test_rowperms.run
 bench --site <site> execute lumen_reports.dev.test_rowperms.cleanup
 """
@@ -25,7 +29,89 @@ PARENT = "Sales Invoice"
 CHILD = "Sales Invoice Item"
 
 
+GROUP, LINE, NOTE = "Lumen Row Group", "Lumen Row Line", "Lumen Row Note"
+
+
+def _probe_fields(*fields):
+	return [{"fieldname": f, "fieldtype": kind, "label": f.title(), **extra} for f, kind, extra in fields]
+
+
+def _make_probe():
+	_drop_probe()
+	reads = [{"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1}, {"role": "Lumen Viewer", "read": 1}]
+	link = ("Link", {"options": GROUP})
+	for doc in (
+		{"name": GROUP, "autoname": "field:title", "permissions": reads,
+		 "fields": _probe_fields(("title", "Data", {"unique": 1, "reqd": 1}), ("secret", "Data", {}))},
+		{"name": LINE, "istable": 1, "fields": _probe_fields(("qty", "Int", {}))},
+		{"name": NOTE, "autoname": "hash", "permissions": reads,
+		 # `second` points at the same doctype as `first` and is exempt from User
+		 # Permissions itself, so only the restriction on the group it leads to
+		 # can keep that group's fields out of sight
+		 "fields": _probe_fields(
+			("first", *link), ("second", "Link", {"options": GROUP, "ignore_user_permissions": 1}),
+			("lines", "Table", {"options": LINE}))},
+	):
+		frappe.get_doc({"doctype": "DocType", "module": "Lumen Reports", "custom": 1, **doc}).insert(ignore_permissions=True)
+	for title in ("Mine", "Theirs"):
+		frappe.get_doc({"doctype": GROUP, "title": title, "secret": f"{title} only"}).insert()
+	# two of mine, one of them leading on to a group that is not, and three of theirs
+	for first, second, lines in (("Mine", "Mine", 1), ("Mine", "Theirs", 2), *[("Theirs", "Theirs", 3)] * 3):
+		frappe.get_doc({"doctype": NOTE, "first": first, "second": second, "lines": [{"qty": 1}] * lines}).insert()
+
+
+def _drop_probe():
+	frappe.db.delete("User Permission", {"allow": GROUP})
+	for doctype in (NOTE, LINE, GROUP):
+		if frappe.db.exists("DocType", doctype):
+			frappe.delete_doc("DocType", doctype, force=True, ignore_permissions=True)
+		frappe.db.sql_ddl(f"drop table if exists `tab{doctype}`")
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit -- dropping a table commits by itself anyway
+
+
+def run_probe():
+	out = {}
+	_user(VIEWER, ["Lumen Viewer"])
+	_make_probe()
+	try:
+		frappe.get_doc(
+			{"doctype": "User Permission", "user": VIEWER, "allow": GROUP, "for_value": "Mine"}
+		).insert(ignore_permissions=True)
+		frappe.db.commit()  # nosemgrep: frappe-manual-commit -- fixtures must survive the reads below
+
+		count = {"aggregate": {"function": "count"}}
+		lines = {"doctype": LINE, "parent_doctype": NOTE, **count}
+
+		def through(*links):
+			"""The secrets on show when a list pulls them through these links."""
+			fields = [{"field": "secret", "via": {"link_field": link, "doctype": GROUP}} for link in links]
+			got = report_engine.execute({"doctype": NOTE, "fields": fields, "limit": 50})
+			return {v for row in got["rows"] for v in row.values() if str(v).endswith(" only")}
+
+		out["everyone_else_sees_all"] = (
+			query_engine.execute({"doctype": NOTE, **count})["value"] == 5
+			and report_engine.execute(lines)["value"] == 12
+			and through("first", "second") == {"Mine only", "Theirs only"}
+		)
+		frappe.set_user(VIEWER)
+		try:
+			out["documents"] = query_engine.execute({"doctype": NOTE, **count})["value"] == 2
+			out["their_lines"] = report_engine.execute(lines)["value"] == 3
+			out["their_lines_through_the_front"] = query_engine.execute(lines)["value"] == 3
+			out["one_link"] = through("second") == {"Mine only"}
+			out["two_links_to_one_doctype"] = through("first", "second") == {"Mine only"}
+		finally:
+			frappe.set_user("Administrator")
+	finally:
+		_drop_probe()
+	out["failed"] = [k for k, v in out.items() if v is False]
+	print(json.dumps(out, indent=1, default=str))
+	return out
+
+
 def _pick_customer():
+	if not frappe.db.exists("DocType", PARENT):
+		return None
 	rows = frappe.db.sql(
 		"""select customer, count(name) as n from `tabSales Invoice`
 		   where docstatus = 1 group by customer order by n desc limit 1""",
@@ -35,10 +121,11 @@ def _pick_customer():
 
 
 def run():
-	out = {}
+	out = {"probe_failed": run_probe()["failed"]}
+	out["probe"] = not out["probe_failed"]
 	customer = _pick_customer()
 	if not customer:
-		print(json.dumps({"skipped": "no submitted Sales Invoices on this bench"}))
+		print(json.dumps({**out, "invoices": "no submitted Sales Invoices on this bench", "all_ok": out["probe"]}))
 		return
 	out["customer"] = customer
 

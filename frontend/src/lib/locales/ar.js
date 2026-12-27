@@ -9,8 +9,11 @@
 //   copilot المساعد · theme السمة · preset نمط جاهز · filter تصفية
 //   report تقرير · schedule جدولة · recipient مستلم · draft مسودة
 //   publish نشر · doctype نوع المستند · line item بند · live مباشر
-// These are new translations for this product. Reviewing them against the
-// team's approved terminology is still pending.
+//   submitted معتمد · cancelled ملغى · amended نسخة معدلة · audit trail سجل التدقيق
+// Role names (Lumen Auditor, Lumen Manager) stay in English, as they are written
+// in the user form where someone has to find them.
+// Read through once in full on 2026-12-27. The team's own approval of the terms
+// is still pending.
 
 export default {
   // ---- app shell and lists
@@ -20,7 +23,7 @@ export default {
   Light: 'فاتح',
   Dashboards: 'اللوحات',
   'Lumen Reports': 'لومن تقارير',
-  'Fast, live, beautiful dashboards for Frappe': 'لوحات سريعة ومباشرة وأنيقة لفرابيه',
+  'Fast, live, beautiful dashboards for Frappe': 'لوحات سريعة ومباشرة وأنيقة على Frappe',
   'New dashboard': 'لوحة جديدة',
   Live: 'مباشر',
   'Updated {0}': 'آخر تحديث {0}',
@@ -31,9 +34,9 @@ export default {
   '{0}d ago': 'قبل {0} يوم',
 
   // ---- dashboard view
-  'Widgets refresh automatically when data changes': 'تتحدث العناصر تلقائيا عند تغير البيانات',
+  'Widgets refresh automatically when data changes': 'يجري تحديث العناصر تلقائيا عند تغير البيانات',
   'Live updates are unavailable because the realtime server could not be reached. Data still loads normally.':
-    'التحديث المباشر غير متاح لتعذر الوصول إلى خادم الاتصال الفوري. تحمل البيانات بشكل طبيعي.',
+    'التحديث المباشر غير متاح لتعذر الوصول إلى خادم الاتصال الفوري. البيانات نفسها تظهر كالمعتاد.',
   'Connecting to live updates…': 'جار الاتصال بالتحديث المباشر…',
   Offline: 'غير متصل',
   'Connecting…': 'جار الاتصال…',
@@ -83,13 +86,13 @@ export default {
   Ranked: 'أفقي',
   Line: 'خطي',
   Area: 'مساحي',
-  Waterfall: 'شلال',
+  Waterfall: 'شلالي',
   Progress: 'تقدم',
   Donut: 'حلقي',
   Pie: 'دائري',
   Rings: 'حلقات',
   Radar: 'رادار',
-  Funnel: 'قمع',
+  Funnel: 'قمعي',
   Scatter: 'نقاط',
   Heatmap: 'خريطة حرارية',
   Tree: 'شجري',
@@ -265,15 +268,15 @@ export default {
   'Back to the preset color': 'العودة إلى لون النمط',
   'Card style': 'نمط البطاقة',
   Flat: 'مسطحة',
-  Outlined: 'محددة',
-  Elevated: 'مرتفعة',
+  Outlined: 'بإطار',
+  Elevated: 'بارزة',
   Glass: 'زجاجية',
   'Corner radius': 'انحناء الزوايا',
   Density: 'الكثافة',
   Compact: 'مضغوط',
   Comfort: 'مريح',
   Background: 'الخلفية',
-  Solid: 'صلبة',
+  Solid: 'لون واحد',
   Gradient: 'متدرجة',
   'Brand tint': 'لون العلامة',
   Font: 'الخط',
@@ -290,12 +293,14 @@ export default {
   'Audit trail': 'سجل التدقيق',
   Audit: 'التدقيق',
   'Every recorded change, one row each, across the whole site.':
-    'كل تغيير مسجل، صف لكل تغيير، على مستوى الموقع كامل.',
+    'كل تغيير مسجل في الموقع كله، صف لكل تغيير.',
   'You need the Lumen Auditor role to read the audit trail. Ask your administrator.':
-    'قراءة سجل التدقيق تحتاج دور مدقق لومن. تواصل مع مدير النظام.',
+    'تتطلب قراءة سجل التدقيق دور Lumen Auditor. تواصل مع مدير النظام.',
   Any: 'الكل',
+  Company: 'الشركة',
+  Module: 'الوحدة',
   'Document type': 'نوع المستند',
-  'Changed by': 'غيره',
+  'Changed by': 'صاحب التغيير',
   Action: 'الإجراء',
   'Document status': 'حالة المستند',
   'Document no.': 'رقم المستند',
@@ -303,14 +308,35 @@ export default {
   Field: 'الحقل',
   'Part of the field name': 'جزء من اسم الحقل',
   Branch: 'الفرع',
-  'Where the document has one': 'حيث يوجد في المستند',
+  'Where the document has one': 'إن وجد في المستند',
   'Cost centre': 'مركز التكلفة',
-  'Reading the history...': 'جاري قراءة السجل...',
+  'Reading the history...': 'جار قراءة السجل…',
   'Changes found': 'التغييرات',
   'Choose a period, then run it.': 'اختر الفترة ثم شغل التقرير.',
   'Export CSV': 'تصدير CSV',
   'Print PDF': 'طباعة PDF',
-  'The filter choices could not be read.': 'تعذر قراءة خيارات التصفية.',
+  'The filter choices could not be read.': 'تعذرت قراءة خيارات التصفية.',
+  'Changes {0} to {1}': 'التغييرات من {0} إلى {1}',
+  Newer: 'الأحدث',
+  Older: 'الأقدم',
+  'No older changes match.': 'لا توجد تغييرات أقدم مطابقة.',
+  'Nothing yet, still looking before {0}...': 'لا نتائج حتى الآن، يستمر البحث قبل {0}…',
+  'Preparing the file...': 'جار تجهيز الملف…',
+  'The file could not be prepared.': 'تعذر تجهيز الملف.',
+  'Sent by email as a PDF, with the filters chosen above. The dates are worked out on the day it is sent.':
+    'يرسل بالبريد ملف PDF وفق التصفية المختارة أعلاه، وتحدد التواريخ في يوم الإرسال.',
+  // the same word names an action in one column and a state in the next, and
+  // Arabic says them differently
+  'action.Created': 'إنشاء',
+  'action.Modified': 'تعديل',
+  'action.Submitted': 'اعتماد',
+  'action.Cancelled': 'إلغاء',
+  'action.Amended': 'نسخة معدلة',
+  'action.Deleted': 'حذف',
+  'status.Draft': 'مسودة',
+  'status.Submitted': 'معتمد',
+  'status.Cancelled': 'ملغى',
+  'status.Deleted': 'محذوف',
   Run: 'تشغيل',
   'That could not be read.': 'تعذرت القراءة.',
 
@@ -321,7 +347,7 @@ export default {
     'مظهر واحد محفوظ. كل لوحة وكل تقرير يتبعه ما لم يحدد مظهرا خاصا به.',
   'Back to dashboards': 'العودة إلى اللوحات',
   'Only a Lumen Manager can change the visual identity. Ask your administrator.':
-    'تغيير الهوية البصرية متاح لمدير لومن فقط. تواصل مع مدير النظام.',
+    'يتطلب تغيير الهوية البصرية دور Lumen Manager. تواصل مع مدير النظام.',
   'What a printed report says it comes from': 'ما يظهر في التقرير المطبوع كجهة إصدار',
   'Organization name': 'اسم المنشأة',
   'Blank uses the Company on this site': 'تركه فارغا يستخدم الشركة المعرفة في الموقع',
@@ -334,10 +360,14 @@ export default {
   Upload: 'رفع',
   Replace: 'استبدال',
   'Pick colors from this image': 'استخراج الألوان من هذه الصورة',
+  'Report font, Latin': 'خط التقرير للحروف اللاتينية',
+  'Report font, Arabic': 'خط التقرير للحروف العربية',
+  'Arabic text in the PDF uses this one. A Latin font has no Arabic letters, so every Arabic line follows this choice.':
+    'يستخدم هذا الخط لكل نص عربي في ملف PDF، لأن الخطوط اللاتينية لا تتضمن حروفا عربية.',
   'Report footer line': 'سطر أسفل صفحة التقرير',
   'For example: Confidential, for internal use': 'مثال: سري، للاستخدام الداخلي',
   'Printed in the middle of the page foot, beside the Lumen Reports credit.':
-    'يطبع في منتصف أسفل الصفحة، بجانب حقوق لومن تقارير.',
+    'يطبع في منتصف أسفل الصفحة، بجانب عبارة Created by Lumen Reports.',
   'Colors found': 'الألوان المستخرجة',
   'Chosen by AI from your identity': 'اختارها الذكاء الاصطناعي من هويتك',
   'Measured from the image': 'مقاسة من الصورة',
@@ -346,9 +376,9 @@ export default {
   'Use these colors': 'اعتماد هذه الألوان',
   'How the top of a printed report will look': 'شكل أعلى التقرير المطبوع',
   'Your organization': 'اسم منشأتك',
-  'Uploading...': 'جاري الرفع...',
-  'Reading the colors...': 'جاري قراءة الألوان...',
-  'Saving...': 'جاري الحفظ...',
+  'Uploading...': 'جار الرفع…',
+  'Reading the colors...': 'جار قراءة الألوان…',
+  'Saving...': 'جار الحفظ…',
   'That image could not be uploaded.': 'تعذر رفع هذه الصورة.',
   'Those colors could not be read.': 'تعذرت قراءة الألوان.',
   'That could not be saved.': 'تعذر الحفظ.',
@@ -439,6 +469,7 @@ export default {
   'Rendering the PDF…': 'جار إعداد ملف PDF…',
   'Print options': 'خيارات الطباعة',
   'Paper size': 'حجم الورق',
+  'PDF reports need Frappe version 15 or newer.': 'تتطلب تقارير PDF إصدار Frappe 15 أو أحدث.',
   A4: 'A4',
   Letter: 'Letter',
   'Company header': 'ترويسة الشركة',
@@ -452,7 +483,7 @@ export default {
   'Each recipient gets their own copy, rendered with their own permissions.':
     'يستلم كل شخص نسخته الخاصة، معدة وفق صلاحياته.',
   'This site has no outgoing email account yet. Schedules can be saved, but nothing is sent until one is set up in the desk under Email Account.':
-    'لا يوجد حساب بريد صادر في هذا الموقع حتى الآن. يمكن حفظ الجدولة، لكن لن يرسل شيء حتى يضاف حساب من سطح المكتب ضمن Email Account.',
+    'لا يوجد حساب بريد صادر في هذا الموقع حتى الآن. يمكن حفظ الجدولة، لكن لن يرسل شيء حتى يضاف حساب من صفحة Email Account في Frappe.',
   'Recipients: {0}': 'المستلمون: {0}',
   Arabic: 'العربية',
   English: 'الإنجليزية',
@@ -476,6 +507,16 @@ export default {
   'Sent with the options above: {0}, {1}, with the executive summary.': 'ترسل بالخيارات أعلاه: {0}، {1}، مع الملخص التنفيذي.',
   'Sent with the options above: {0}, {1}.': 'ترسل بالخيارات أعلاه: {0}، {1}.',
   'Save schedule': 'حفظ الجدولة',
+  'Anyone who cannot open this report is skipped.': 'ومن لا يملك صلاحية فتح هذا التقرير لا يرسل إليه.',
+  'Covers: {0}': 'يغطي: {0}',
+  'Period covered': 'الفترة المشمولة',
+  'Previous 7 Days': 'الأيام السبعة السابقة',
+  'Last Month': 'الشهر الماضي',
+  'This Month': 'هذا الشهر',
+  'Filters: {0}': 'التصفية: {0}',
+  'No filters, so everything in that period.': 'بلا تصفية، أي كل ما في تلك الفترة.',
+  'Adding a schedule needs the Lumen Builder or Lumen Manager role as well.':
+    'تتطلب إضافة جدولة دور Lumen Builder أو Lumen Manager أيضا.',
   'Sending…': 'جار الإرسال…',
   'Send me a test now': 'أرسل لي نسخة تجريبية الآن',
   'Delete this schedule? Nobody on it will receive the report any more.':
@@ -533,7 +574,7 @@ export default {
   'Left out. Click to include it': 'مستبعد. اضغط لتضمينه',
   'No data yet': 'لا توجد بيانات بعد',
   'Refine or add more, e.g. also show returns, or split it by territory':
-    'حسن أو أضف المزيد، مثل: اعرض المرتجعات أيضا، أو قسمها حسب المنطقة',
+    'عدل أو أضف المزيد، مثل: اعرض المرتجعات أيضا، أو قسمها حسب المنطقة',
   Add: 'إضافة',
   Refine: 'تحسين',
   'Send: {0}': 'إرسال: {0}',
@@ -593,4 +634,9 @@ export default {
   Customer: 'العميل',
   'Payment method': 'طريقة الدفع',
   Item: 'الصنف',
+
+  // ---- failures
+  'The server could not be reached. Check your connection, then try again.':
+    'تعذر الوصول إلى الخادم. تحقق من الاتصال ثم حاول مرة أخرى.',
+  'Internal Server Error': 'حدث خطأ في الخادم. حاول مرة أخرى.',
 }

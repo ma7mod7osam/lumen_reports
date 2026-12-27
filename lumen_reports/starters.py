@@ -397,7 +397,7 @@ AR = {
 	"Spend by Supplier": "الإنفاق حسب المورد",
 	"Team Workload": "أعباء عمل الفريق",
 	"Open work by person, priority and status. Works on any Frappe site.": (
-		"المهام المفتوحة حسب الشخص والأولوية والحالة. يعمل على أي موقع فرابيه."
+		"المهام المفتوحة حسب الشخص والأولوية والحالة. يعمل على أي موقع Frappe."
 	),
 	"Team workload": "أعباء عمل الفريق",
 	"Who is carrying what right now": "من يتولى ماذا الآن",

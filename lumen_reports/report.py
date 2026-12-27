@@ -131,7 +131,8 @@ STRINGS = {
 		"hours_only": "{0}h",
 		"minutes": "{0} min",
 		"days": "{0} days",
-		"not_shown": "Not shown in print",
+		"no_access": "You do not have permission to see this data",
+		"failed": "This could not be prepared",
 		"na": "n/a",
 		"range": "{0}: {1} to {2}",
 		"value": "Value",
@@ -149,13 +150,14 @@ STRINGS = {
 		"summary": "الملخص التنفيذي",
 		"watch": "يستحق المتابعة",
 		"prepared_for": "مخصص لـ {0}",
-		"first_rows": "أول {0} صفا",
+		"first_rows": "تظهر أول {0} من الصفوف",
 		"points": "{0} نقطة",
 		"hours": "{0} س {1} د",
 		"hours_only": "{0} س",
 		"minutes": "{0} دقيقة",
 		"days": "{0} يوم",
-		"not_shown": "لا يظهر في النسخة المطبوعة",
+		"no_access": "ليست لديك صلاحية الاطلاع على هذه البيانات",
+		"failed": "تعذر إعداد هذا العنصر",
 		"na": "غير متاح",
 		"range": "{0}: من {1} إلى {2}",
 		"value": "القيمة",
@@ -866,7 +868,7 @@ def _collect(doc, filter_values):
 			"style": frappe.parse_json(w.style_json or "{}"),
 		}
 		pos = layout.get(w.widget_id) or {"x": 0, "y": 999, "w": 12, "h": 5}
-		entry = {"widget": widget, "pos": pos, "result": None, "error": None}
+		entry = {"widget": widget, "pos": pos, "result": None, "error": None, "refused": False}
 		if widget["widget_type"] not in STATIC_TYPES and widget["query"].get("doctype"):
 			try:
 				extra = api._build_filters_from_values(doc, w, filter_values or {})
@@ -874,6 +876,7 @@ def _collect(doc, filter_values):
 			except Exception as e:
 				frappe.clear_last_message()
 				entry["error"] = str(e)[:200]
+				entry["refused"] = isinstance(e, frappe.PermissionError)
 		items.append(entry)
 	items.sort(key=lambda it: (it["pos"].get("y", 0), it["pos"].get("x", 0)))
 	return items
@@ -953,7 +956,10 @@ def _body(items, palette, lang):
 			(it["pos"].get("w") or 12) <= 6 and it["result"] and it["result"].get("result_type") == "series"
 		)
 		if it["error"]:
-			body = f'<div class="empty">{_e(_t(lang, "not_shown"))}</div>'
+			# the copy is made for one person, and which of the two it was tells
+			# them whom to ask
+			why = "no_access" if it.get("refused") else "failed"
+			body = f'<div class="empty">{_e(_t(lang, why))}</div>'
 		elif it["result"] is None:
 			body = f'<div class="empty">{_e(_t(lang, "no_data"))}</div>'
 		else:
@@ -1185,20 +1191,27 @@ def render_html(doc, options) -> str:
 	)
 
 
-def _source_filters_line(filters, lang) -> str:
+def _source_filters_line(filters, lang, columns=()) -> str:
 	"""The filters a registered report was run with, read as a sentence.
 
-	A dashboard can look its filter labels up on itself; a registered report has
-	only the names its own app declared, so they are tidied rather than
-	translated, and anything empty is left out."""
+	A dashboard can look its filter labels up on itself. A registered report has
+	only the names its own app declared, but most of them are about one of its
+	columns, and that column already has a name in the reader's language and says
+	whether its values do too. A column names the filter it answers to in
+	`filter` when the two are not called the same."""
+	about = {c.get("filter") or c.get("fieldname"): c for c in columns or []}
 	parts = []
 	for name, value in (filters or {}).items():
 		if value in (None, "", [], {}):
 			continue
-		if isinstance(value, (list, tuple)):
-			value = ", ".join(str(v) for v in value)
-		label = str(name).replace("_", " ").strip().capitalize()
-		parts.append(f"{label}: {value}")
+		column = about.get(name) or {}
+		words = column.get("words")
+		values = value if isinstance(value, (list, tuple)) else [value]
+		said = ", ".join(_(str(v), context=words) if words else str(v) for v in values)
+		label = column.get("label") or _(
+			str(name).replace("_", " ").strip().capitalize(), context="Report Filter"
+		)
+		parts.append(f"{label}: {said}")
 	return " · ".join(parts) if parts else _t(lang, "all_data")
 
 
@@ -1247,7 +1260,7 @@ def render_source_html(label, result, options, filters=None, notes=None) -> str:
 		header = (
 			f'{band}<div class="rhead"><table><tr>{logo_cell}'
 			f'<td class="who"><div class="rtitle" dir="auto">{_e(label)}</div>'
-			f'<div class="rsub" dir="auto">{_e(_source_filters_line(filters, lang))}</div></td>'
+			f'<div class="rsub" dir="auto">{_e(_source_filters_line(filters, lang, result.get("columns")))}</div></td>'
 			f'<td class="rmeta"><b dir="auto">{_e(company)}</b>'
 			f"<div>{_e(_t(lang, 'generated'))} {_e(_fmt_date(frappe.utils.now_datetime(), lang))}</div>"
 			f"{prepared}</td></tr></table></div>"

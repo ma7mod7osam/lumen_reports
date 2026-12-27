@@ -132,6 +132,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { call } from 'frappe-ui'
 import { t } from '@/lib/i18n'
+import { readable } from '@/lib/errors'
 import '@/components/builder/controls.css'
 
 const props = defineProps({
@@ -226,7 +227,7 @@ async function send(text = null, { answered = false } = {}) {
   } catch (e) {
     // server messages a person is meant to act on are whole sentences, so they
     // translate like any other string in the interface
-    messages.value.push({ role: 'assistant', error: t(e.messages?.[0] || e.message || String(e)) })
+    messages.value.push({ role: 'assistant', error: readable(e, t('That could not be read.')) })
   } finally {
     busy.value = false
     scrollDown()

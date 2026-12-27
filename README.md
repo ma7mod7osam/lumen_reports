@@ -118,9 +118,14 @@ business, built on the doctypes you already have.
   current filters, an optional AI executive summary, and an English or Arabic
   edition. Rendered on the server with WeasyPrint, which ships with Frappe. Fonts are
   bundled, and the renderer fetches nothing from outside the site.
-- **Scheduled delivery.** Email a dashboard's PDF daily, weekly or monthly to users
+- **Audit trail** at `/lumen/audit`. Every recorded change on the site as one row: who,
+  when, which document, which field, and the value before and after. Filter by company,
+  module, doctype, person, action, field, status, branch or cost centre, page back
+  through the whole period, and take it out as CSV or PDF.
+- **Scheduled delivery.** Email a dashboard's PDF, or the audit trail for the period
+  just ended, daily, weekly or monthly to users
   of the site. Each copy is rendered as its recipient, so it carries their
-  permissions, and a recipient who cannot open the dashboard receives nothing. A test
+  permissions, and a recipient who cannot open it receives nothing. A test
   copy can be sent to yourself first.
 - **Arabic interface.** A language switch in the app turns the whole interface, the
   PDFs and the emails to Arabic, right to left.
@@ -166,7 +171,7 @@ yarn build    # production build, served at /lumen
 
 ## Permissions
 
-Lumen ships four roles (created on install):
+Lumen ships five roles (created on install):
 
 | Role | Can do |
 |---|---|
@@ -174,6 +179,13 @@ Lumen ships four roles (created on install):
 | **Lumen Restricted Viewer** | See **only** dashboards that name them, which is how you give someone exactly one dashboard |
 | **Lumen Builder** | Viewer, plus create dashboards, edit or delete their own, and schedule reports |
 | **Lumen Manager** | Full control over all dashboards and schedules |
+| **Lumen Auditor** | Read the audit trail, and nothing else |
+
+**Lumen Auditor is a deliberate exception to the third layer below.** An audit trail is
+for reading other people's documents, so it does not hide rows the auditor could not
+open. Nobody holds the role until it is given, no other role includes it, and a User
+Permission on Company still keeps an auditor to their own companies. An auditor who also
+sets up schedules needs Lumen Builder or Lumen Manager as well.
 
 Three independent layers:
 
@@ -228,10 +240,12 @@ rows.
 | `copilot.py` | Studio copilot: typed operations, simulated on a copy before they are proposed |
 | `report.py` | PDF rendering (WeasyPrint), English and Arabic |
 | `schedules.py` | Schedule runner (scheduler cron, every 10 minutes) and delivery as each recipient |
+| `audit.py` | The audit trail: walks Version, Deleted Document and creations as one history, a page at a time |
 | `licensing.py` | Frappe Cloud subscription check, cached, and never blocking reads |
 | `integrations/lumenpos.py` | LumenPOS Insights contract: read-only status, one-time dashboard setup, embed URL |
 | `frontend/` | Vue 3 + Vite + frappe-ui + ECharts SPA served at `/lumen` |
 | `lumen_reports/dev/` | Developer verification helpers, not part of the product surface |
+| `frontend/scripts/smoke.mjs` | Opens every page in a real browser, in both languages, and uses it |
 
 ## LumenPOS Insights (integration)
 
@@ -284,14 +298,18 @@ def sources():
             "filters": ["from_date", "to_date", "pos_profile", "outlet"],
             "capability": "lumenpos.api.reports.can_see_sales_reports",   # optional
             "roles": ["LumenPOS Manager", "LumenPOS Reports"],            # optional
+            "list_filters": ["outlet"],                                   # optional
+            "paged": False,                                               # optional
         }
     ]
 ```
 
 | Call | What it does |
 |---|---|
-| `lumen_reports.integrations.sources.list_reports` (GET) | What is registered on this site: `key`, `label`, `app`, `filters`, `roles`, `can_run`, plus `contract`, `license` and `has_role` |
-| `lumen_reports.integrations.sources.run_report` (GET or POST, `key` and optional `filters`) | Runs one report and returns the owning app's result untouched under `result`, or a refusal with a `message`: `needs_role`, `unknown_report`, `not_permitted`, `not_available` |
+| `lumen_reports.integrations.sources.list_reports` (GET) | What is registered on this site: `key`, `label`, `app`, `filters`, `list_filters`, `paged`, `roles`, `can_run`, plus `contract`, `license` and `has_role` |
+| `lumen_reports.integrations.sources.run_report` (GET or POST, `key`, optional `filters`, `cursor` and `page_length`) | Runs one report and returns the owning app's result untouched under `result`, or a refusal with a `message`: `needs_role`, `unknown_report`, `not_permitted`, `not_available` |
+| `lumen_reports.integrations.sources.download_report` (GET or POST, `key`, optional `filters` and `options`) | The report as a PDF on the organization's own paper |
+| `lumen_reports.integrations.sources.download_csv` (GET or POST, `key`, optional `filters`) | Every row as CSV, walking all the pages of a paged report |
 
 - **`method` and `capability` are dotted paths into the registering app**, and must
   start with the app its `key` names, so a hook cannot reach into a third app. No path
@@ -300,6 +318,12 @@ def sources():
   an argument past the owning app. A definition that is malformed, names an app that is
   not installed, or writes `filters` as anything but a list is dropped rather than run
   with the wrong arguments.
+- **A filter carries one value unless the definition says it may carry several.** Name it
+  in `list_filters` and it arrives as a list. A list sent anywhere else arrives as plain
+  text, because `["!=", ""]` handed to a query is an operator and not a value.
+- **A long report can be paged.** With `"paged": True` the method is also given `cursor`
+  and `page_length`, and answers with `next`, the cursor of the page after, or None at the
+  end. `total` is None until it is known. What a cursor contains is the app's own affair.
 - **The owning app decides who may see it.** Its `capability` is called before its
   `method`, and a rule that raises counts as a refusal.
 - **A viewer needs a Lumen role, unless the definition names roles of its own.**
@@ -314,8 +338,11 @@ def sources():
   blocked here, the same way they are not blocked anywhere else in this app.
 - **Errors travel as they are.** A refusal the owning app wrote reaches the caller
   unchanged, because it is clearer than anything this app could invent.
-- Not yet: PDF export and scheduled delivery of a registered report. The renderer draws
-  dashboard widgets, and a registered result needs its own block type.
+- **It can be scheduled.** A `Lumen Report Schedule` carries a `report_key` in place of a
+  dashboard, the filters, and a period (`Yesterday`, `Previous 7 Days`, `Last Month`,
+  `This Month`) from which `from_date` and `to_date` are worked out on the day it is
+  sent. Each copy runs as its recipient, through the same role and capability checks as
+  the screen, so a role taken away stops the mail with nothing to edit.
 - Checks: `bench --site <site> execute lumen_reports.dev.test_sources.run`.
 
 ## Optional: demo data

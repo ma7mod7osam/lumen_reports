@@ -1,0 +1,60 @@
+Consolidated Audit Trail,سجل التدقيق الموحد,
+Company,الشركة,Audit Trail
+Module,الوحدة,Audit Trail
+DocType,نوع المستند,Audit Trail
+Document No.,رقم المستند,Audit Trail
+Document Status,حالة المستند,Audit Trail
+Action,الإجراء,Audit Trail
+Changed Field,الحقل المتغير,Audit Trail
+Field Label,اسم الحقل,Audit Trail
+Old Value,القيمة السابقة,Audit Trail
+New Value,القيمة الجديدة,Audit Trail
+Changed By,صاحب التغيير,Audit Trail
+User Full Name,الاسم الكامل,Audit Trail
+Change Date,تاريخ التغيير,Audit Trail
+Change Time,وقت التغيير,Audit Trail
+Created On,تاريخ الإنشاء,Audit Trail
+Created By,أنشأه,Audit Trail
+Last Modified,آخر تعديل,Audit Trail
+Last Modified By,آخر من عدله,Audit Trail
+Amended From,معدل عن,Audit Trail
+Amendment No.,رقم التعديل,Audit Trail
+Audit Record,مرجع السجل,Audit Trail
+Document Link,رابط المستند,Audit Trail
+Created,إنشاء,Audit Action
+Modified,تعديل,Audit Action
+Submitted,اعتماد,Audit Action
+Cancelled,إلغاء,Audit Action
+Amended,نسخة معدلة,Audit Action
+Deleted,حذف,Audit Action
+Draft,مسودة,Audit Status
+Submitted,معتمد,Audit Status
+Cancelled,ملغى,Audit Status
+Deleted,محذوف,Audit Status
+The audit trail needs a start and an end date.,يتطلب سجل التدقيق تاريخ بداية وتاريخ نهاية.,
+"Could not be read, so not listed: {0}",تعذرت قراءة ما يلي فلم يدرج: {0},
+Looked back as far as {0} so far. Go on to older changes to keep looking.,وصل البحث حتى الآن إلى {0}. انتقل إلى التغييرات الأقدم لمتابعة البحث.,
+This copy goes back only as far as {0}. Narrow the filters to see the rest.,تصل هذه النسخة إلى {0} فقط. ضيق التصفية للاطلاع على الباقي.,
+Showing the {0} most recent changes. Narrow the dates or the doctype to see the rest.,يظهر أحدث {0} من التغييرات. ضيق الفترة أو نوع المستند للاطلاع على الباقي.,
+Only documents of {0} are listed.,المدرج هو مستندات {0} فقط.,
+"Not tracked, so nothing is recorded for them: {0}",أنواع لا يتتبع النظام تغييراتها، فلا سجل لها: {0},
+Creations are listed only when you choose a module or a doctype. Everything else in the period is listed.,لا تدرج عمليات الإنشاء إلا عند اختيار وحدة أو نوع مستند. وما عداها في الفترة مدرج كله.,
+That page could not be found. Run the report again.,تعذر العثور على هذه الصفحة. شغل التقرير من جديد.,
+You need the {0} role to read the audit trail.,تتطلب قراءة سجل التدقيق دور {0}.,
+Please log in,سجل الدخول أولا,
+Filters must be an object,صيغة التصفية غير صحيحة,
+No report is registered as {0}.,لا يوجد تقرير مسجل باسم {0}.,
+You need a Lumen Reports role to see this. Ask your administrator for Lumen Restricted Viewer.,يتطلب الاطلاع على هذا التقرير أحد أدوار Lumen Reports. اطلب من مدير النظام دور Lumen Restricted Viewer.,
+You do not have permission to see this report.,ليست لديك صلاحية الاطلاع على هذا التقرير.,
+{0} is registered but its code could not be loaded.,التقرير {0} مسجل لكن تعذر تحميله.,
+"Only a report that returns rows can be printed, and {0} does not.",تقتصر الطباعة على التقارير التي تعرض صفوفا، والتقرير {0} ليس منها.,
+"Only a report that returns rows can be exported, and {0} does not.",يقتصر التصدير على التقارير التي تعرض صفوفا، والتقرير {0} ليس منها.,
+This file stops after {0} rows and the report has more. Narrow the dates to get the rest.,يتوقف هذا الملف عند {0} صف وفي التقرير المزيد. ضيق الفترة للحصول على الباقي.,
+PDF reports need Frappe version 15 or newer.,تتطلب تقارير PDF إصدار Frappe 15 أو أحدث.,
+Not available,غير متاح,
+"Some documents were deleted after this period began. Frappe erases the earlier changes of a deleted document, so only its deletion is listed.",حذفت مستندات بعد بداية هذه الفترة. يمحو Frappe التغييرات السابقة للمستند عند حذفه، فلا يظهر هنا إلا خبر حذفه.,
+(whole document),(المستند كاملا),Audit Trail
+row added,أضيف صف,Audit Trail
+row removed,حذف صف,Audit Trail
+From date,من تاريخ,Report Filter
+To date,إلى تاريخ,Report Filter

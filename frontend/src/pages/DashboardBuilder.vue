@@ -205,6 +205,7 @@ import ThemeScope from '@/components/ThemeScope.vue'
 import { CHART_PALETTE, ELEMENT_PALETTE, defaultSize, defaultStyle, isStatic } from '@/lib/widgetTypes'
 import { DEFAULT_THEME } from '@/lib/dashboardTheme'
 import { isRtl, t } from '@/lib/i18n'
+import { readable } from '@/lib/errors'
 
 const props = defineProps({ slug: { type: String, default: '' } })
 const router = useRouter()
@@ -274,7 +275,7 @@ onMounted(async () => {
     lastSaved.value = serialize()
     saveState.value = 'saved'
   } catch (e) {
-    loadError.value = e.messages?.[0] || e.message || String(e)
+    loadError.value = readable(e, t('That could not be read.'))
   }
 })
 
@@ -751,7 +752,7 @@ async function persist({ quiet = false } = {}) {
   } catch (e) {
     if (seq !== saveSeq) return
     saveState.value = 'error'
-    if (!quiet) alert(e.messages?.[0] || e.message || e)
+    if (!quiet) alert(readable(e, t('That could not be saved.')))
   }
 }
 

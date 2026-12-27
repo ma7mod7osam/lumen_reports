@@ -50,7 +50,7 @@
       </div>
     </div>
     <div
-      v-if="result && result.rows.length"
+      v-if="result && result.rows.length && result.total != null"
       class="mono"
       style="border-top: 1px solid var(--border); padding-top: 9px; margin-top: 6px; text-align: end; font-size: 11px; color: var(--faint)"
     >

@@ -36,6 +36,7 @@
 <script setup>
 import { computed } from 'vue'
 import { t } from '@/lib/i18n'
+import { readable } from '@/lib/errors'
 
 const props = defineProps({
   title: { type: String, default: '' },
@@ -47,7 +48,7 @@ const props = defineProps({
 
 const shortError = computed(() => {
   if (!props.error) return ''
-  const message = props.error.messages?.[0] || props.error.message || String(props.error)
+  const message = readable(props.error, t('That could not be read.'))
   return message.length > 120 ? message.slice(0, 120) + '…' : message
 })
 </script>

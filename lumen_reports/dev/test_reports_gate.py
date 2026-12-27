@@ -68,6 +68,15 @@ def run():
 	out["spa_calls_accept_post"] = wrong == []
 	out["spa_calls_refusing_post"] = wrong
 
+	# an English line on an Arabic screen is a defect, and it is easy to add one
+	missing = untranslated()
+	out["every_string_has_its_arabic"] = missing == []
+	out["untranslated"] = missing
+
+	bare = stacks_without_arabic()
+	out["every_stack_has_an_arabic_face"] = bare == []
+	out["stacks_without_arabic"] = bare
+
 	out["all_ok"] = all(v for k, v in out.items() if isinstance(v, bool))
 	print(json.dumps(out, indent=1))
 
@@ -91,6 +100,63 @@ def bare_cache_uses():
 			for i, line in enumerate(open(path, encoding="utf-8"), 1):
 				if pattern.search(line) and "frappe.local.cache" not in line:
 					hits.append(f"{os.path.relpath(path, root)}:{i}")
+	return hits
+
+
+def untranslated() -> list:
+	"""Every literal the interface passes to t() that ar.js has no Arabic for."""
+	import os
+	import re
+
+	root = os.path.join(frappe.get_app_path("lumen_reports"), "..", "frontend", "src")
+	if not os.path.isdir(root):
+		return ["frontend/src is not on this bench, so nothing was scanned"]
+	text = r"""(?:'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)")"""
+
+	def said(match):
+		return (match[0] or match[1]).replace("\\'", "'")
+
+	with open(os.path.join(root, "lib", "locales", "ar.js"), encoding="utf-8") as f:
+		catalogue = f.read()
+	known = {said(m) for m in re.findall(rf"^\s+{text}:", catalogue, re.M)}
+	known |= set(re.findall(r"^\s+([A-Za-z_]\w*):", catalogue, re.M))
+
+	# and the words that reach t() by way of a variable
+	labels = r"\b(?:label|hint):\s*'((?:[^'\\\n]|\\.)*)()'"
+	missing = set()
+	for base, _dirs, names in os.walk(root):
+		for name in names:
+			if name.endswith((".vue", ".js")) and name != "ar.js":
+				with open(os.path.join(base, name), encoding="utf-8") as f:
+					source = f.read()
+				for pattern in (rf"\bt\(\s*{text}", labels):
+					missing |= {said(m) for m in re.findall(pattern, source)} - known
+	return sorted(m for m in missing if m)
+
+
+def stacks_without_arabic() -> list:
+	"""Font stacks in the interface that name a Latin family and no Arabic one.
+
+	A browser picks the font letter by letter, and neither of the two Latin
+	families holds an Arabic letter, so an Arabic word in such a stack is drawn
+	with whatever the reader's machine has. The PDF had this fault twice, and the
+	screen had it in every small heading and on every chart axis."""
+	import os
+	import re
+
+	root = os.path.join(frappe.get_app_path("lumen_reports"), "..", "frontend", "src")
+	hits = []
+	for base, _dirs, names in os.walk(root):
+		for name in names:
+			if not name.endswith((".vue", ".js", ".css")) or name == "ar.js":
+				continue
+			with open(os.path.join(base, name), encoding="utf-8") as f:
+				for i, line in enumerate(f, 1):
+					# a stack being set, not the name of a font in a list of names
+					if re.search(
+						r"""(?:font|mono|sans|family|stack)\s*[:=]\s*"?'(?:IBM Plex Mono|Plus Jakarta Sans)'""", line, re.I
+					) and "IBM Plex Sans Arabic" not in line:
+						hits.append(f"{name}:{i}")
 	return hits
 
 

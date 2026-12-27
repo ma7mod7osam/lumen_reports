@@ -344,6 +344,7 @@ import ChartVariants from '@/components/widgets/ChartVariants.vue'
 import TableBody from '@/components/widgets/TableBody.vue'
 import NumberBody from '@/components/widgets/NumberBody.vue'
 import { t } from '@/lib/i18n'
+import { readable } from '@/lib/errors'
 
 const EXAMPLES = [
   'Revenue by brand',
@@ -447,7 +448,7 @@ async function saveKey() {
     keyInput.value = ''
     showSettings.value = false
   } catch (e) {
-    alert(t(e.messages?.[0] || e.message || String(e)))
+    alert(readable(e, t('That could not be read.')))
   } finally {
     savingKey.value = false
   }
@@ -469,7 +470,7 @@ async function saveSiteKey() {
     siteKeyInput.value = ''
     showSettings.value = false
   } catch (e) {
-    alert(t(e.messages?.[0] || e.message || String(e)))
+    alert(readable(e, t('That could not be read.')))
   } finally {
     savingSiteKey.value = false
   }
@@ -507,7 +508,7 @@ async function ask(promptText = null, isAnswer = false) {
       history.value.push({ role: 'assistant', text: `Built: ${response.title}` })
     }
   } catch (e) {
-    askError.value = t(e.messages?.[0] || e.message || String(e))
+    askError.value = readable(e, t('That could not be read.'))
   } finally {
     asking.value = false
   }
@@ -553,7 +554,7 @@ async function followUp(text) {
     followUpText.value = ''
     pinnedSlug.value = '' // board changed since last save
   } catch (e) {
-    followUpError.value = t(e.messages?.[0] || e.message || String(e))
+    followUpError.value = readable(e, t('That could not be read.'))
   } finally {
     followingUp.value = false
   }
@@ -566,7 +567,7 @@ async function saveResult(payload, mode) {
     const saved = await call('lumen_reports.ai.save_ai_result', payload)
     pinnedSlug.value = saved.slug
   } catch (e) {
-    pinError.value = t(e.messages?.[0] || e.message || String(e))
+    pinError.value = readable(e, t('That could not be read.'))
   } finally {
     pinning.value = ''
   }

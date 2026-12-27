@@ -40,10 +40,10 @@ export function mergeTheme(theme, base) {
 }
 
 export const FONTS = [
-  { id: '', label: 'Plus Jakarta Sans', stack: "'Plus Jakarta Sans', -apple-system, 'Segoe UI', sans-serif" },
-  { id: 'system', label: 'System UI', stack: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" },
-  { id: 'serif', label: 'Serif', stack: "Georgia, 'Times New Roman', serif" },
-  { id: 'mono', label: 'Monospace', stack: "'IBM Plex Mono', ui-monospace, Menlo, monospace" },
+  { id: '', label: 'Plus Jakarta Sans', stack: "'Plus Jakarta Sans', 'IBM Plex Sans Arabic', -apple-system, 'Segoe UI', sans-serif" },
+  { id: 'system', label: 'System UI', stack: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'IBM Plex Sans Arabic', sans-serif" },
+  { id: 'serif', label: 'Serif', stack: "Georgia, 'IBM Plex Sans Arabic', 'Times New Roman', serif" },
+  { id: 'mono', label: 'Monospace', stack: "'IBM Plex Mono', 'IBM Plex Sans Arabic', ui-monospace, Menlo, monospace" },
 ]
 
 export const CARD_STYLES = [

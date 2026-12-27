@@ -6,6 +6,9 @@
  "engine": "InnoDB",
  "field_order": [
   "dashboard",
+  "report_key",
+  "report_period",
+  "report_filters",
   "enabled",
   "frequency",
   "day_of_week",
@@ -28,7 +31,29 @@
    "in_list_view": 1,
    "label": "Dashboard",
    "options": "Lumen Dashboard",
-   "reqd": 1
+   "description": "Choose a dashboard, or name a registered report below"
+  },
+  {
+   "fieldname": "report_key",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Registered Report",
+   "description": "The key of a report an installed app registered, for example lumen_reports.audit_trail"
+  },
+  {
+   "depends_on": "report_key",
+   "fieldname": "report_period",
+   "fieldtype": "Select",
+   "label": "Period Covered",
+   "description": "Worked out on the day it is sent",
+   "options": "\nYesterday\nPrevious 7 Days\nLast Month\nThis Month"
+  },
+  {
+   "depends_on": "report_key",
+   "fieldname": "report_filters",
+   "fieldtype": "Code",
+   "label": "Report Filters",
+   "options": "JSON"
   },
   {
    "default": "1",
@@ -130,7 +155,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-09-11 17:00:00.000000",
+ "modified": "2026-12-27 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Lumen Reports",
  "name": "Lumen Report Schedule",

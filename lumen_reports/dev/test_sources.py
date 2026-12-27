@@ -41,6 +41,12 @@ def capability():
 	return ALLOW["value"]
 
 
+def pages(cursor=None, page_length=None, **filters):
+	SEEN.clear()
+	SEEN.update(filters, cursor=cursor, page_length=page_length)
+	return {"result_type": "rows", "columns": [{"fieldname": "n", "label": "N"}], "rows": [{"n": "=1+1"}, {"n": "-5"}], "next": None}
+
+
 def boom(**filters):
 	frappe.throw("the owning app said no", frappe.PermissionError)
 
@@ -62,6 +68,14 @@ def definitions():
 			"filters": [],
 			"roles": [OWN_ROLE, "Guest"],
 			"capability": "lumen_reports.dev.test_sources.capability",
+		},
+		{
+			"key": "lumen_reports.pages",
+			"label": "Pages",
+			"method": "lumen_reports.dev.test_sources.pages",
+			"filters": ["outlet", "company"],
+			"list_filters": ["company", "not_a_filter"],
+			"paged": True,
 		},
 		{
 			"key": "lumen_reports.raiser",
@@ -101,6 +115,15 @@ def _as(user, fn, *args, **kwargs):
 		return fn(*args, **kwargs)
 	finally:
 		frappe.set_user("Administrator")
+
+
+def _refuses(user, fn, *args):
+	try:
+		_as(user, fn, *args)
+		return False
+	except frappe.PermissionError:
+		frappe.clear_last_message()
+		return True
 
 
 def run():
@@ -145,6 +168,27 @@ def run():
 
 		sources.run_report("lumen_reports.probe", {"outlet": "Second"})
 		out["dict_filters_accepted"] = SEEN == {"outlet": "Second"}
+
+		# ---- a list travels only where the owning app asked for one. Handed to a
+		# method that did not, ["!=", ""] is an operator to the database, and it
+		# opens the very thing the filter was there to close
+		sources.run_report("lumen_reports.probe", {"outlet": ["!=", ""]})
+		out["list_never_reaches_a_plain_filter"] = isinstance(SEEN["outlet"], str)
+		sources.run_report("lumen_reports.pages", {"company": ["A", "", {"x": 1}, "B"], "outlet": ["!=", ""]})
+		out["list_arrives_where_declared"] = SEEN["company"] == ["A", "B"] and isinstance(SEEN["outlet"], str)
+		out["list_filter_must_be_a_filter"] = registry["lumen_reports.pages"]["list_filters"] == ["company"]
+
+		# ---- pages are asked for only from a report that has them
+		sources.run_report("lumen_reports.pages", {}, cursor="here", page_length="25")
+		out["page_is_passed_on"] = SEEN["cursor"] == "here" and SEEN["page_length"] == 25
+		sources.run_report("lumen_reports.probe", {}, cursor="here", page_length=25)
+		out["unpaged_report_never_sees_it"] = SEEN == {}
+
+		sources.download_csv("lumen_reports.pages")
+		cells = frappe.local.response.filecontent.decode("utf-8-sig").split()
+		frappe.local.response = frappe._dict({"docs": []})
+		out["csv_disarms_a_formula"] = cells == ["N", "'=1+1", "-5"]
+		out["csv_asks_the_gates"] = _refuses(OUTSIDER, sources.download_csv, "lumen_reports.pages")
 
 		# ---- refusals are statuses, not exceptions
 		out["unknown_key_refused"] = sources.run_report("lumen_reports.nothing")["status"] == "unknown_report"
@@ -213,8 +257,10 @@ def run():
 		out["empty_registry_is_fine"] = sources.list_reports()["reports"] == []
 		out["empty_registry_refuses"] = sources.run_report("lumen_reports.probe")["status"] == "unknown_report"
 
-	out["all_ok"] = all(v for v in out.values() if isinstance(v, bool))
+	out["failed"] = [k for k, v in out.items() if v is False]
+	out["all_ok"] = not out["failed"]
 	print(json.dumps(out, indent=1, default=str))
+	return out["all_ok"]
 
 
 def cleanup():

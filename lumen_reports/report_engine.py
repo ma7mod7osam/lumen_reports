@@ -330,7 +330,6 @@ def _restrict_rows(resolver, q):
 
 	Each restriction goes in as a subquery on `name`, which keeps it independent
 	of the aliases the joins use, and matches the table the condition names."""
-	seen = set()
 	targets = []
 
 	# the doctype that carries permission for the base: a child table has none
@@ -340,14 +339,12 @@ def _restrict_rows(resolver, q):
 	else:
 		targets.append((resolver.base_doctype, f"`tab{resolver.base_doctype}`.`name`"))
 
-	# a joined doctype is read too, so its own restrictions apply as well
+	# a joined doctype is read too, so its own restrictions apply as well, once
+	# per join: two links to one doctype lead to two different rows of it
 	for link_field, target_doctype in resolver.joins:
 		targets.append((target_doctype, f"`via_{link_field}`.`name`"))
 
 	for doctype, key in targets:
-		if doctype in seen:
-			continue
-		seen.add(doctype)
 		condition = _row_conditions(doctype)
 		if condition:
 			q = q.where(

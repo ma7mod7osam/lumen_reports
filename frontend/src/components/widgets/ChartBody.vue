@@ -18,7 +18,11 @@
     <div v-if="!progressRows.length" class="pbar-empty">{{ t('Nothing to show yet') }}</div>
   </div>
 
-  <div v-else ref="chartEl" class="h-full w-full" style="min-height: 120px"></div>
+  <!-- a chart of nothing is a white card, which reads as one that failed -->
+  <div v-else class="relative h-full w-full" style="min-height: 120px">
+    <div ref="chartEl" class="h-full w-full" :style="{ minHeight: '120px', visibility: bare ? 'hidden' : '' }"></div>
+    <div v-if="bare" class="bare">{{ t('Nothing to show yet') }}</div>
+  </div>
 </template>
 
 <script setup>
@@ -27,6 +31,7 @@ import * as echarts from 'echarts'
 import { formatNumber, formatValue } from '@/lib/palette'
 import { cssv, chartPalette, themeVersion } from '@/lib/theme'
 import { axisLabel, isRtl, t } from '@/lib/i18n'
+import { MONO, SANS } from '@/lib/fonts'
 import TreeBody from '@/components/widgets/TreeBody.vue'
 
 const props = defineProps({
@@ -40,6 +45,13 @@ const props = defineProps({
   // gauge only: the target the value is measured against
   target: { type: [Number, String], default: null },
 })
+
+const bare = computed(
+  () =>
+    !!props.result &&
+    props.result.result_type !== 'number' &&
+    !Object.values(props.result).some((v) => Array.isArray(v) && v.length)
+)
 
 const WEEKDAY_ORDER = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
@@ -207,7 +219,7 @@ function axisChrome() {
     axisLabel: {
       color: cssv('--faint'),
       fontSize: 10,
-      fontFamily: 'IBM Plex Mono',
+      fontFamily: MONO,
     },
   }
 }
@@ -218,7 +230,7 @@ function tooltipChrome(trigger) {
     backgroundColor: cssv('--ink'),
     borderWidth: 0,
     padding: [6, 10],
-    textStyle: { color: cssv('--bg'), fontSize: 12, fontFamily: 'Plus Jakarta Sans' },
+    textStyle: { color: cssv('--bg'), fontSize: 12, fontFamily: SANS },
     extraCssText: 'border-radius:8px;box-shadow:' + cssv('--shadow-md') + ';',
     valueFormatter: (v) =>
       props.result?.format ? formatValue(v, props.result.format) : formatNumber(v),
@@ -237,7 +249,7 @@ function baseCartesian(labels) {
       axisLabel: {
         color: cssv('--faint'),
         fontSize: 10,
-        fontFamily: 'IBM Plex Mono',
+        fontFamily: MONO,
         formatter: (v) => formatNumber(v, { compact: true }),
       },
     },
@@ -336,7 +348,7 @@ function buildOption() {
             position: 'top',
             color: cssv('--faint'),
             fontSize: 9.5,
-            fontFamily: 'IBM Plex Mono',
+            fontFamily: MONO,
             formatter: ({ dataIndex }) => {
               const raw = deltaAt(dataIndex)
               const sign = dataIndex < values.length && raw > 0 ? '+' : ''
@@ -384,7 +396,7 @@ function buildOption() {
             fill: cssv('--ink'),
             fontSize: 26,
             fontWeight: 800,
-            fontFamily: 'Plus Jakarta Sans',
+            fontFamily: SANS,
           },
         },
         {
@@ -398,7 +410,7 @@ function buildOption() {
             fill: up ? cssv('--success') : cssv('--danger'),
             fontSize: 11.5,
             fontWeight: 700,
-            fontFamily: 'Plus Jakarta Sans',
+            fontFamily: SANS,
           },
         },
       ],
@@ -418,7 +430,7 @@ function buildOption() {
         axisLabel: {
           color: cssv('--faint'),
           fontSize: 9,
-          fontFamily: 'IBM Plex Mono',
+          fontFamily: MONO,
           formatter: (v) => formatNumber(v, { compact: true }),
         },
       },
@@ -431,7 +443,7 @@ function buildOption() {
           color: cssv('--ink-2'),
           fontSize: 11,
           fontWeight: 600,
-          fontFamily: 'Plus Jakarta Sans',
+          fontFamily: SANS,
           width: 110,
           overflow: 'truncate',
         },
@@ -460,7 +472,7 @@ function buildOption() {
             color: cssv('--ink-2'),
             fontSize: 10.5,
             fontWeight: 700,
-            fontFamily: 'IBM Plex Mono',
+            fontFamily: MONO,
             formatter: ({ value }) => formatNumber(value, { compact: true }),
           },
         },
@@ -496,7 +508,7 @@ function buildOption() {
             color: '#fff',
             fontWeight: 700,
             fontSize: 11.5,
-            fontFamily: 'Plus Jakarta Sans',
+            fontFamily: SANS,
           },
           emphasis: { label: { fontSize: 12 } },
           cursor: props.selectable ? 'pointer' : 'default',
@@ -595,7 +607,7 @@ function buildOption() {
           color: cssv('--ink-2'),
           fontSize: 12.5,
           fontWeight: 600,
-          fontFamily: 'Plus Jakarta Sans',
+          fontFamily: SANS,
         },
       },
       series: [
@@ -631,7 +643,7 @@ function buildOption() {
                 fill: cssv('--ink'),
                 fontSize: 22,
                 fontWeight: 800,
-                fontFamily: 'Plus Jakarta Sans',
+                fontFamily: SANS,
                 textAlign: 'center',
               },
             },
@@ -643,7 +655,7 @@ function buildOption() {
                 text: 'TOTAL',
                 fill: cssv('--muted'),
                 fontSize: 10,
-                fontFamily: 'IBM Plex Mono',
+                fontFamily: MONO,
                 textAlign: 'center',
               },
             },
@@ -690,7 +702,7 @@ function buildGauge(palette) {
           color: cssv('--ink'),
           fontSize: 26,
           fontWeight: 800,
-          fontFamily: 'Plus Jakarta Sans',
+          fontFamily: SANS,
           offsetCenter: [0, '-12%'],
         },
         data: [{ value: Math.max(0, Math.min(pct, 100)) }],
@@ -751,7 +763,7 @@ function buildMultiSeries(palette, type) {
         color: cssv('--ink-2'),
         fontSize: 12,
         fontWeight: 600,
-        fontFamily: 'Plus Jakarta Sans',
+        fontFamily: SANS,
       },
     },
     series: defs.map((def, i) => {
@@ -795,7 +807,7 @@ function buildScatter(palette) {
   const valueAxis = (name, extra) => ({
     type: 'value',
     name,
-    nameTextStyle: { color: cssv('--faint'), fontSize: 9.5, fontFamily: 'IBM Plex Mono' },
+    nameTextStyle: { color: cssv('--faint'), fontSize: 9.5, fontFamily: MONO },
     splitLine: { lineStyle: { color: cssv('--grid-line'), width: 1 } },
     axisLine: { show: false },
     axisTick: { show: false },
@@ -803,7 +815,7 @@ function buildScatter(palette) {
     axisLabel: {
       color: cssv('--faint'),
       fontSize: 9,
-      fontFamily: 'IBM Plex Mono',
+      fontFamily: MONO,
       formatter: (v) => formatNumber(v, { compact: true }),
     },
     ...extra,
@@ -890,7 +902,7 @@ function buildRadar(palette) {
             color: cssv('--ink-2'),
             fontSize: 12,
             fontWeight: 600,
-            fontFamily: 'Plus Jakarta Sans',
+            fontFamily: SANS,
           },
         }
       : undefined,
@@ -903,7 +915,7 @@ function buildRadar(palette) {
         color: cssv('--ink-2'),
         fontSize: 10.5,
         fontWeight: 600,
-        fontFamily: 'Plus Jakarta Sans',
+        fontFamily: SANS,
       },
       splitLine: { lineStyle: { color: cssv('--grid-line') } },
       splitArea: { areaStyle: { color: [cssv('--panel'), cssv('--panel-2')], opacity: 0.55 } },
@@ -972,7 +984,7 @@ function buildRings(palette) {
         color: cssv('--ink-2'),
         fontSize: 12,
         fontWeight: 600,
-        fontFamily: 'Plus Jakarta Sans',
+        fontFamily: SANS,
       },
       formatter: (name) => `${name}  ${Math.round(pctByLabel[name] || 0)}%`,
     },
@@ -1032,14 +1044,14 @@ function buildHeatmap(palette) {
       data: cols,
       axisLine: { show: false },
       axisTick: { show: false },
-      axisLabel: { color: cssv('--faint'), fontSize: 9, fontFamily: 'IBM Plex Mono' },
+      axisLabel: { color: cssv('--faint'), fontSize: 9, fontFamily: MONO },
     },
     yAxis: {
       type: 'category',
       data: [...rows].reverse(),
       axisLine: { show: false },
       axisTick: { show: false },
-      axisLabel: { color: cssv('--faint'), fontSize: 9, fontFamily: 'IBM Plex Mono' },
+      axisLabel: { color: cssv('--faint'), fontSize: 9, fontFamily: MONO },
     },
     visualMap: {
       show: false,
@@ -1158,6 +1170,14 @@ function localize(opt) {
 .pbar-c {
   margin-top: 5px;
   font-size: 11px;
+  color: var(--faint);
+}
+.bare {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 12.5px;
   color: var(--faint);
 }
 .pbar-empty {

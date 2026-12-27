@@ -81,6 +81,7 @@ import { useRouter } from 'vue-router'
 import { call } from 'frappe-ui'
 import ChartIcon from '@/components/widgets/ChartIcon.vue'
 import { lang, t } from '@/lib/i18n'
+import { readable } from '@/lib/errors'
 import '@/components/builder/controls.css'
 
 const router = useRouter()
@@ -96,7 +97,7 @@ onMounted(async () => {
   try {
     starters.value = await call('lumen_reports.starters.list_starters', { lang: lang.value })
   } catch (e) {
-    error.value = e.messages?.[0] || e.message || String(e)
+    error.value = readable(e, t('That could not be read.'))
   } finally {
     loading.value = false
   }
@@ -118,7 +119,7 @@ async function use(starter) {
     })
     router.push({ name: 'DashboardEdit', params: { slug: result.slug } })
   } catch (e) {
-    error.value = e.messages?.[0] || e.message || String(e)
+    error.value = readable(e, t('That could not be read.'))
     building.value = ''
   }
 }

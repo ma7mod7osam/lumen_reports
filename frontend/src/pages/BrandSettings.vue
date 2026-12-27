@@ -196,7 +196,8 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import ThemePanel from '@/components/builder/ThemePanel.vue'
-import { brand, extractColors, saveIdentity, serverMessage, uploadImage } from '@/lib/brand'
+import { brand, extractColors, saveIdentity, uploadImage } from '@/lib/brand'
+import { readable } from '@/lib/errors'
 import { DEFAULT_THEME, findPreset, themeVars } from '@/lib/dashboardTheme'
 import { t } from '@/lib/i18n'
 import '@/components/builder/controls.css'
@@ -274,7 +275,7 @@ async function onFile(key, event) {
   try {
     form[key] = await uploadImage(file)
   } catch (e) {
-    error.value = serverMessage(e) || t('That image could not be uploaded.')
+    error.value = readable(e, t('That image could not be uploaded.'))
   } finally {
     busy.value = ''
   }
@@ -289,7 +290,7 @@ async function extract(key) {
     chosen.secondary = result.secondary
     found.value = result
   } catch (e) {
-    error.value = serverMessage(e) || t('Those colors could not be read.')
+    error.value = readable(e, t('Those colors could not be read.'))
   } finally {
     busy.value = ''
   }
@@ -322,7 +323,7 @@ async function save() {
     })
     saved.value = true
   } catch (e) {
-    error.value = serverMessage(e) || t('That could not be saved.')
+    error.value = readable(e, t('That could not be saved.'))
   } finally {
     busy.value = ''
   }
