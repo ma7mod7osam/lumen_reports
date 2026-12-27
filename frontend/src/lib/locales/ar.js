@@ -297,6 +297,7 @@ export default {
   'You need the Lumen Auditor role to read the audit trail. Ask your administrator.':
     'تتطلب قراءة سجل التدقيق دور Lumen Auditor. تواصل مع مدير النظام.',
   Any: 'الكل',
+  Loading: 'جار التحميل',
   Company: 'الشركة',
   Module: 'الوحدة',
   'Document type': 'نوع المستند',

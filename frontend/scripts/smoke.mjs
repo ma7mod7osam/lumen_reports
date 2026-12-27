@@ -4,7 +4,7 @@
 //
 // Opens every page in a real browser and uses it, in both languages.
 //
-//   LUMEN_USER=... LUMEN_PASSWORD=... node smoke.mjs http://site:8000 [--shots folder]
+//   LUMEN_USER=... LUMEN_PASSWORD=... node smoke.mjs http://site:8000 [--shots folder] [--board slug]
 //
 // Every server side check passed while the audit page refused all visitors, and
 // again while each of its pickers raised an error. Neither could be seen from
@@ -19,6 +19,7 @@ import { join } from 'node:path'
 
 const base = (process.argv[2] || '').replace(/\/$/, '')
 const shots = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : ''
+const wanted = process.argv.includes('--board') ? process.argv[process.argv.indexOf('--board') + 1] : ''
 const { LUMEN_USER: user, LUMEN_PASSWORD: password } = process.env
 if (!base || !user || !password) {
   console.error('usage: LUMEN_USER=... LUMEN_PASSWORD=... node smoke.mjs http://site:8000 [--shots folder]')
@@ -142,6 +143,13 @@ async function openTab(cdp) {
   }
   return {
     wrong, run, until,
+    // low in the middle: a widget keeps its buttons, delete among them, at the top
+    // and its resize handle in a corner
+    click: async (selector) => {
+      const at = await run(`const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: Math.min(r.bottom, innerHeight) - 14 }`)
+      for (const type of ['mousePressed', 'mouseReleased'])
+        await send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 })
+    },
     go: (path) => send('Page.navigate', { url: path.startsWith('/') ? base + path : path }),
     shot: async (name) => {
       if (!shots) return
@@ -235,7 +243,7 @@ async function main(cdp) {
   const slug = await door.run(`
     const r = await fetch('/api/method/lumen_reports.api.get_dashboards', { method: 'POST', headers: { 'X-Frappe-CSRF-Token': window.csrf_token || '' } })
     const d = (await r.json()).message?.dashboards || []
-    return d.length ? d[0].route_slug : ''`)
+    return d.length ? (d.find((b) => b.route_slug === ${JSON.stringify(wanted)}) || d[0]).route_slug : ''`)
 
   const board = `/lumen/dashboard/${encodeURIComponent(slug)}`
   const pages = [
@@ -247,7 +255,18 @@ async function main(cdp) {
     ...(slug
       ? [
           ['dashboard', board, (tab) => tab.until('the charts', "document.querySelector('[_echarts_instance_], .pbar, .tbl') && ![...document.querySelectorAll('.skel')].some((s) => s.getBoundingClientRect().top < innerHeight)")],
-          ['studio', `${board}/edit`],
+          ['studio', `${board}/edit`, async (tab) => {
+            await tab.until('the board on the canvas', "document.querySelector('.builder-item')")
+            const count = await tab.run("return Math.min([...document.querySelectorAll('.builder-item')].filter((i) => i.getBoundingClientRect().top < innerHeight - 40).length, 8)")
+            for (let i = 1; i <= count; i++) {
+              await tab.click(`.builder-item:nth-child(${i})`)
+              await tab.until('the widget settings', "document.querySelector('.ins-body')")
+              // long enough for its fields to arrive and be weighed as an edit
+              await sleep(1300)
+            }
+            if (!(await tab.run("return !!document.querySelector('.savestate.saved')")))
+              throw new Error('selecting a widget counted as changing the board')
+          }],
           ['report', `${board}/report`, async (tab) => {
             await tab.until('the preview', "document.querySelector('iframe[src], .err')")
             if (await tab.run("return !!document.querySelector('.err')")) throw new Error('the preview was not made')

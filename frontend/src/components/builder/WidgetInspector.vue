@@ -509,6 +509,7 @@ const preservedFilters = ref([])
 let syncing = false
 // what the widget currently is, so unchanged forms never re-apply
 let lastApplied = ''
+let untouched = '' // the form as it was filled from the widget, until someone changes it
 
 function syncFromWidget() {
   syncing = true
@@ -553,6 +554,7 @@ function syncFromWidget() {
   // release the guard after the watchers triggered by this sync have run
   setTimeout(() => {
     syncing = false
+    untouched = JSON.stringify(form)
     lastApplied = canApply.value ? JSON.stringify(buildConfig()) : ''
   }, 0)
 }
@@ -790,6 +792,14 @@ watch(
       const config = buildConfig()
       const serialized = JSON.stringify(config)
       if (serialized === lastApplied) return
+      // The fields arrive a moment after the widget is selected and the same
+      // query is then written a little differently. Nobody has changed anything
+      // yet, so looking at a widget must not count as an edit of the board
+      if (JSON.stringify(form) === untouched) {
+        lastApplied = serialized
+        return
+      }
+      untouched = ''
       lastApplied = serialized
       emit('apply', config)
     }, 450)

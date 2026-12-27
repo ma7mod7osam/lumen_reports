@@ -73,6 +73,10 @@ def run():
 	out["every_string_has_its_arabic"] = missing == []
 	out["untranslated"] = missing
 
+	plain = types_without_an_icon()
+	out["every_chart_has_an_icon"] = plain == []
+	out["types_without_an_icon"] = plain
+
 	bare = stacks_without_arabic()
 	out["every_stack_has_an_arabic_face"] = bare == []
 	out["stacks_without_arabic"] = bare
@@ -158,6 +162,20 @@ def stacks_without_arabic() -> list:
 					) and "IBM Plex Sans Arabic" not in line:
 						hits.append(f"{name}:{i}")
 	return hits
+
+
+def types_without_an_icon() -> list:
+	"""Widget types the studio offers with no glyph of their own. Three of them
+	stood in the rail as a bare word beside sixteen that had a picture."""
+	import os
+	import re
+
+	src = os.path.join(frappe.get_app_path("lumen_reports"), "..", "frontend", "src")
+	with open(os.path.join(src, "components", "widgets", "ChartIcon.vue"), encoding="utf-8") as f:
+		drawn = set(re.findall(r"type === '([^']+)'", f.read()))
+	with open(os.path.join(src, "lib", "widgetTypes.js"), encoding="utf-8") as f:
+		offered = re.search(r"CHART[A-Z_]* = \[(.*?)\n\]", f.read(), re.S)
+	return sorted(set(re.findall(r"value: '([^']+)'", offered.group(1))) - drawn)
 
 
 def spa_calls_refusing_post() -> list:

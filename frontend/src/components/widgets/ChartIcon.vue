@@ -19,6 +19,9 @@
   <svg v-else-if="type === 'Gauge'" :width="size" :height="size" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M3.5 18a9 9 0 1 1 17 0" opacity="0.3" /><path d="M3.5 18A9 9 0 0 1 9 9.7" /><path d="M12 18v-4.5" stroke-width="2.2" /></svg>
   <svg v-else-if="type === 'Number Card'" :width="size" :height="size" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="3" /><path d="M7.5 14.5V9.5l-1.6 1.2M13 14.5h3.8" stroke-width="2.2" /></svg>
   <svg v-else-if="type === 'Table'" :width="size" :height="size" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M3 9.5h18M9.5 9.5V20" /></svg>
+  <svg v-else-if="type === 'Stacked Bar'" :width="size" :height="size" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="13" width="4.5" height="8" rx="1" /><rect x="3" y="8" width="4.5" height="4" rx="1" opacity="0.45" /><rect x="10" y="10" width="4.5" height="11" rx="1" /><rect x="10" y="3" width="4.5" height="6" rx="1" opacity="0.45" /><rect x="17" y="15" width="4.5" height="6" rx="1" /><rect x="17" y="10" width="4.5" height="4" rx="1" opacity="0.45" /></svg>
+  <svg v-else-if="type === 'Progress Bars'" :width="size" :height="size" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="5" width="18" height="4" rx="2" opacity="0.3" /><rect x="3" y="5" width="13" height="4" rx="2" /><rect x="3" y="14" width="18" height="4" rx="2" opacity="0.3" /><rect x="3" y="14" width="7" height="4" rx="2" /></svg>
+  <svg v-else-if="type === 'Tree Report'" :width="size" :height="size" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M5.5 5v14M5.5 12H20M5.5 19H20" /></svg>
 </template>
 
 <script setup>

@@ -9,11 +9,11 @@
         <svg class="flip-rtl" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6" /></svg>
       </button>
       <button class="stitle" :title="t('Dashboard settings')" @click="showSettings = true">
-        <span dir="auto">{{ settings.title || t('Untitled dashboard') }}</span>
+        <span dir="auto">{{ settings.title || (loading ? '…' : t('Untitled dashboard')) }}</span>
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
       </button>
       <span v-if="settings.is_published" class="badge b-green"><span class="dot"></span>{{ t('Published') }}</span>
-      <span v-else class="badge b-amber"><span class="dot"></span>{{ t('Draft') }}</span>
+      <span v-else-if="!loading" class="badge b-amber"><span class="dot"></span>{{ t('Draft') }}</span>
 
       <span class="grow"></span>
 
@@ -24,7 +24,7 @@
         <svg class="flip-rtl" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5" /><path d="M20 9H10a6 6 0 0 0 0 12h3" /></svg>
       </button>
 
-      <span class="savestate" :class="saveTone">
+      <span v-if="!loading" class="savestate" :class="saveTone">
         <svg v-if="saveTone === 'saved'" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m4.5 12.5 5 5 10-11" /></svg>
         <svg v-else-if="saveTone === 'saving'" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9" opacity="0.3" /><path d="M21 12a9 9 0 0 0-9-9" /></svg>
         <svg v-else-if="saveTone === 'error'" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 8v5M12 16.5v.01" /></svg>
@@ -58,7 +58,7 @@
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></svg>
         {{ t('Preview') }}
       </button>
-      <button class="lbtn primary" :disabled="primaryDisabled" @click="primaryAction">
+      <button class="lbtn primary" :disabled="loading || !!loadError || primaryDisabled" @click="primaryAction">
         {{ primaryLabel }}
       </button>
     </div>
@@ -68,6 +68,14 @@
         <div style="font-weight: 700; color: var(--ink)">{{ t("Couldn't load dashboard") }}</div>
         <div style="font-size: 12.5px">{{ loadError }}</div>
       </div>
+    </div>
+
+    <!-- until the saved board is here there is nothing to edit: an empty canvas
+         would say the work is gone, and a widget added to it would be lost -->
+    <div v-else-if="loading" class="flex flex-col gap-4 p-6" :aria-label="t('Loading')">
+      <div class="skel" style="height: 96px"></div>
+      <div class="skel" style="height: 300px"></div>
+      <div class="skel" style="height: 220px"></div>
     </div>
 
     <div v-else class="sbody">
@@ -231,6 +239,7 @@ const widgets = ref([])
 const layout = reactive({}) // widget_id -> {x,y,w,h}
 const fieldsByDoctype = reactive({}) // doctype -> fields payload
 const loadError = ref(null)
+const loading = ref(!!props.slug)
 
 const showSettings = ref(false)
 const showTheme = ref(false)
@@ -276,6 +285,8 @@ onMounted(async () => {
     saveState.value = 'saved'
   } catch (e) {
     loadError.value = readable(e, t('That could not be read.'))
+  } finally {
+    loading.value = false
   }
 })
 

@@ -20,7 +20,11 @@
 
   <!-- a chart of nothing is a white card, which reads as one that failed -->
   <div v-else class="relative h-full w-full" style="min-height: 120px">
-    <div ref="chartEl" class="h-full w-full" :style="{ minHeight: '120px', visibility: bare ? 'hidden' : '' }"></div>
+    <!-- The chart mirrors itself for Arabic, in localize(). Left to inherit the
+         page's direction as well, SVG text would turn a second time: "start"
+         becomes the right edge, and labels land on top of their own markers. An
+         Arabic word is still written right to left, that is the letters' doing. -->
+    <div ref="chartEl" dir="ltr" class="h-full w-full" :style="{ minHeight: '120px', visibility: bare ? 'hidden' : '' }"></div>
     <div v-if="bare" class="bare">{{ t('Nothing to show yet') }}</div>
   </div>
 </template>
@@ -952,16 +956,21 @@ function buildRings(palette) {
   const pctByLabel = Object.fromEntries(labels.map((l, i) => [l, pct[i]]))
   const rawByLabel = Object.fromEntries(labels.map((l, i) => [l, raw[i]]))
 
-  const ring = (data, color, z, silent) => ({
+  // Every label is a series of its own, so that it can have its own colour and
+  // its own line in the legend. They share one stack, and the track is that
+  // column's own background: series side by side divide the width of a ring
+  // between them, and from the second on there was none left to draw with.
+  const ring = (label, i) => ({
+    name: label,
     type: 'bar',
     coordinateSystem: 'polar',
-    data,
+    stack: 'rings',
+    data: labels.map((_l, j) => (j === i ? pct[i] : null)),
     roundCap: true,
-    barGap: '-100%',
     barWidth: 11,
-    itemStyle: { color },
-    silent,
-    z,
+    itemStyle: { color: palette[i % palette.length] },
+    showBackground: i === 0,
+    backgroundStyle: { color: cssv('--panel-3') },
   })
 
   return {
@@ -991,21 +1000,7 @@ function buildRings(palette) {
     polar: { radius: ['30%', '86%'], center: ['30%', '50%'] },
     angleAxis: { max: 100, startAngle: 90, show: false },
     radiusAxis: { type: 'category', data: labels, show: false },
-    series: [
-      // muted track behind every ring
-      ring(labels.map(() => 100), cssv('--panel-3'), 1, true),
-      ...labels.map((label, i) =>
-        Object.assign(
-          ring(
-            labels.map((_l, j) => (j === i ? pct[i] : null)),
-            palette[i % palette.length],
-            2,
-            false
-          ),
-          { name: label }
-        )
-      ),
-    ],
+    series: labels.map(ring),
   }
 }
 
@@ -1117,6 +1112,10 @@ function localize(opt) {
   ;[].concat(opt.grid || []).forEach(swapSides)
   ;[].concat(opt.legend || []).forEach(swapSides)
   ;[].concat(opt.graphic || []).forEach(swapSides)
+  // what sits off centre to leave room for its legend moves with the legend
+  ;[].concat(opt.polar || [], opt.series || []).forEach((o) => {
+    if (/%$/.test(o.center?.[0])) o.center = [`${100 - parseFloat(o.center[0])}%`, o.center[1]]
+  })
   const FLIP = { right: 'left', left: 'right', insideRight: 'insideLeft', insideLeft: 'insideRight' }
   ;[].concat(opt.series || []).forEach((s) => {
     if (s.label?.position && FLIP[s.label.position]) s.label = { ...s.label, position: FLIP[s.label.position] }
