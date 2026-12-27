@@ -13,7 +13,7 @@
 // Set BROWSER to point at one that is not in the usual places. Development only,
 // it signs in with the account it is given and changes nothing it finds.
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -41,6 +41,19 @@ if (!browserPath) {
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+// On Windows a browser that has ended can hold its profile for minutes, so what
+// one run cannot delete the next one does. The hour spares a run beside this one
+function removeProfile(path) {
+  try {
+    rmSync(path, { recursive: true, force: true })
+  } catch {
+    /* still held */
+  }
+}
+for (const name of readdirSync(tmpdir())) {
+  const path = join(tmpdir(), name)
+  if (/^lumen-smoke-\w{6}$/.test(name) && Date.now() - statSync(path).mtimeMs > 3600000) removeProfile(path)
+}
 const profile = mkdtempSync(join(tmpdir(), 'lumen-smoke-'))
 const browser = spawn(
   browserPath,
@@ -295,11 +308,7 @@ function closeBrowser(cdp) {
     if (process.platform === 'win32') spawnSync('taskkill', ['/F', '/T', '/PID', String(browser.pid)], { stdio: 'ignore' })
     else browser.kill('SIGKILL')
     await sleep(300)
-    try {
-      rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
-    } catch {
-      /* the browser can hold its profile a moment longer, and it is a temp folder */
-    }
+    removeProfile(profile)
   })()
   return closing
 }
